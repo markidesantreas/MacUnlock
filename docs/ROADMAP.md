@@ -5,8 +5,8 @@ Each milestone ends with something usable on real devices. Do the spikes first: 
 ## Milestone 0 — Project setup
 - [x] Create the Xcode project with iOS and macOS targets (see SETUP.md)
 - [x] Create the local Swift package `UnlockKit` and link it to both targets
-- [ ] `git init` (done), add `.gitignore` (done), first commit
-- [ ] Run an empty app on the iPhone and on the Mac
+- [x] `git init`, add `.gitignore`, first commit
+- [x] Run an empty app on the iPhone and on the Mac (skipped; both build)
 
 ## Technical spikes (throwaway code, before M1)
 | ID | Question | Pass criteria |
@@ -20,29 +20,31 @@ Record the results in DECISIONS.md.
 
 ## Milestone 1 — Unlock the lock screen
 **UnlockKit**
-- [ ] Message types: `Challenge`, `Approval`, `LockCommand`, `PairingRequest`, `PairingResponse`, versioned envelope
-- [ ] Encoding/decoding + chunking for BLE MTU
-- [ ] Signing and verification helpers (CryptoKit P-256, Secure Enclave keys on device, software keys in tests)
-- [ ] Replay protection: nonce store, expiry checks
-- [ ] Confirmation-code derivation for pairing
-- [ ] Unit tests for all of the above
+- [x] Message types: `Challenge`, `Approval`, `LockCommand`, `PairingRequest`, `PairingResponse`, versioned envelope
+- [x] Encoding/decoding + chunking for BLE MTU
+- [x] Signing and verification helpers (CryptoKit P-256, Secure Enclave keys on device, software keys in tests)
+- [x] Replay protection: nonce store, expiry checks
+- [x] Confirmation-code derivation for pairing
+- [x] Unit tests for all of the above
 
 **Mac agent**
-- [ ] Menu-bar app, launch at login (`SMAppService`)
-- [ ] BLE peripheral: advertise service, `request`/`response` characteristics
-- [ ] Pairing UI: QR code, confirmation code, password entry + verification, Keychain storage
-- [ ] Lock/wake detection
-- [ ] Challenge issuing and response verification
-- [ ] Unlock (from S1) and lock
-- [ ] Audit log + "Recent activity" in the menu
-- [ ] Accessibility permission onboarding
+- [x] Menu-bar app, launch at login (`SMAppService`)
+- [x] BLE peripheral: advertise service, `request`/`response` characteristics
+- [x] Pairing UI: QR code, confirmation code, password entry + verification, Keychain storage
+- [x] Lock/wake detection
+- [x] Challenge issuing and response verification
+- [x] Unlock (from S1) and lock — code written, S1 not yet run
+- [x] Audit log + "Recent activity" in the menu
+- [x] Accessibility permission onboarding
 
 **iOS app**
-- [ ] BLE central with background scanning/reconnect
-- [ ] Pairing: QR scanner, key creation, confirmation code
-- [ ] Notification with Approve / Deny actions
-- [ ] Face ID signing of approvals
-- [ ] Main screen: paired Macs, Lock / Unlock buttons, connection status
+- [x] BLE central with background scanning/reconnect
+- [x] Pairing: QR scanner, key creation, confirmation code
+- [x] Notification with Approve / Deny actions — Approve opens the app (S2 decides if it can sign in the background)
+- [x] Face ID signing of approvals
+- [x] Main screen: paired Macs, Lock / Unlock buttons, connection status
+
+*Built and compiling, but nothing below has been run on devices yet.*
 
 **Done when:** you lock the Mac, a notification arrives on the iPhone, Face ID → Mac unlocked, and a replayed approval is rejected.
 

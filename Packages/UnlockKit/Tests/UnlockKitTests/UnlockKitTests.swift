@@ -1,0 +1,161 @@
+import Testing
+import Foundation
+import CryptoKit
+@testable import UnlockKit
+
+private struct Fixture {
+    let macKey = P256.Signing.PrivateKey(), approvalKey = P256.Signing.PrivateKey(), presenceKey = P256.Signing.PrivateKey()
+    let macID = UUID(), deviceID = UUID(), now = Date(timeIntervalSince1970: 1_800_000_000)
+    var challenge: Challenge { Challenge.make(macID: macID, deviceID: deviceID, action: .unlock, now: now) }
+    func issued() throws -> Envelope { try Envelope.seal(challenge, signer: macKey) }
+    func approve(_ issued: Envelope, signer: P256.Signing.PrivateKey? = nil) throws -> Envelope {
+        let a = Approval(macID: macID, deviceID: deviceID, challengeDigest: Challenge.digest(of: issued), approved: true)
+        return try Envelope.seal(a, signer: signer ?? approvalKey)
+    }
+}
+
+@Test func envelopeRoundTrip() throws {
+    let f = Fixture(); let env = try f.issued()
+    let back = try Envelope.decode(env.encoded())
+    #expect(try back.open(Challenge.self, signedBy: f.macKey.publicKey).macID == f.macID)
+}
+
+@Test func tamperedPayloadRejected() throws {
+    let f = Fixture(); var env = try f.issued()
+    env.payload[env.payload.startIndex + 2] ^= 1
+    #expect(throws: UnlockError.self) { try env.open(Challenge.self, signedBy: f.macKey.publicKey) }
+}
+
+@Test func wrongKeyAndWrongTypeRejected() throws {
+    let f = Fixture(); let env = try f.issued()
+    #expect(throws: UnlockError.badSignature) { try env.open(Challenge.self, signedBy: f.approvalKey.publicKey) }
+    #expect(throws: UnlockError.wrongMessageType) { try env.open(Approval.self, signedBy: f.macKey.publicKey) }
+}
+
+@Test func unsupportedVersionRejected() throws {
+    let f = Fixture(); var env = try f.issued(); env.version = 99
+    #expect(throws: UnlockError.unsupportedVersion(99)) { try env.open(Challenge.self, signedBy: f.macKey.publicKey) }
+}
+
+@Test func approvalAcceptedOnceThenReplayRejected() throws {
+    let f = Fixture(); let issued = try f.issued(); let ap = try f.approve(issued)
+    var guardStore = ReplayGuard()
+    let now = f.now.addingTimeInterval(2)
+    _ = try Verify.approval(ap, issued: issued, macKey: f.macKey.publicKey, phoneApprovalKey: f.approvalKey.publicKey, guard: &guardStore, now: now)
+    #expect(throws: UnlockError.replayed) {
+        try Verify.approval(ap, issued: issued, macKey: f.macKey.publicKey, phoneApprovalKey: f.approvalKey.publicKey, guard: &guardStore, now: now)
+    }
+}
+
+@Test func expiredApprovalRejected() throws {
+    let f = Fixture(); let issued = try f.issued(); let ap = try f.approve(issued)
+    var g = ReplayGuard()
+    #expect(throws: UnlockError.expired) {
+        try Verify.approval(ap, issued: issued, macKey: f.macKey.publicKey, phoneApprovalKey: f.approvalKey.publicKey, guard: &g, now: f.now.addingTimeInterval(31))
+    }
+}
+
+@Test func approvalForOtherChallengeRejected() throws {
+    let f = Fixture(); let issued = try f.issued(); let other = try f.issued()
+    var g = ReplayGuard()
+    #expect(throws: UnlockError.digestMismatch) {
+        try Verify.approval(try f.approve(other), issued: issued, macKey: f.macKey.publicKey, phoneApprovalKey: f.approvalKey.publicKey, guard: &g, now: f.now)
+    }
+}
+
+@Test func approvalSignedByWrongKeyRejected() throws {
+    let f = Fixture(); let issued = try f.issued(); var g = ReplayGuard()
+    let ap = try f.approve(issued, signer: f.presenceKey)
+    #expect(throws: UnlockError.badSignature) {
+        try Verify.approval(ap, issued: issued, macKey: f.macKey.publicKey, phoneApprovalKey: f.approvalKey.publicKey, guard: &g, now: f.now)
+    }
+}
+
+@Test func phoneRejectsChallengeFromUnknownMacOrForOtherDevice() throws {
+    let f = Fixture(); let env = try f.issued()
+    #expect(throws: UnlockError.badSignature) {
+        try Verify.challenge(env, macKey: P256.Signing.PrivateKey().publicKey, macID: f.macID, deviceID: f.deviceID, now: f.now)
+    }
+    #expect(throws: UnlockError.unexpectedParty) {
+        try Verify.challenge(env, macKey: f.macKey.publicKey, macID: f.macID, deviceID: UUID(), now: f.now)
+    }
+    #expect(throws: UnlockError.expired) {
+        try Verify.challenge(env, macKey: f.macKey.publicKey, macID: f.macID, deviceID: f.deviceID, now: f.now.addingTimeInterval(60))
+    }
+}
+
+@Test func lockCommandOnceOnly() throws {
+    let f = Fixture(); let cmd = LockCommand.make(macID: f.macID, deviceID: f.deviceID, now: f.now)
+    let env = try Envelope.seal(cmd, signer: f.presenceKey); var g = ReplayGuard()
+    _ = try Verify.lockCommand(env, macID: f.macID, deviceID: f.deviceID, phonePresenceKey: f.presenceKey.publicKey, guard: &g, now: f.now)
+    #expect(throws: UnlockError.replayed) {
+        try Verify.lockCommand(env, macID: f.macID, deviceID: f.deviceID, phonePresenceKey: f.presenceKey.publicKey, guard: &g, now: f.now)
+    }
+}
+
+@Test func replayGuardRejectsFutureDatedAndPrunes() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000); var g = ReplayGuard()
+    #expect(throws: UnlockError.notYetValid) {
+        try g.accept(nonce: Data([1]), issuedAt: now.addingTimeInterval(60), expiresAt: now.addingTimeInterval(90), now: now)
+    }
+    try g.accept(nonce: Data([2]), issuedAt: now, expiresAt: now.addingTimeInterval(30), now: now)
+    // after expiry the old nonce is pruned (a stale replay is caught by expiry instead)
+    #expect(throws: UnlockError.expired) {
+        try g.accept(nonce: Data([2]), issuedAt: now, expiresAt: now.addingTimeInterval(30), now: now.addingTimeInterval(31))
+    }
+}
+
+@Test func pairingRoundTripAndCodesMatch() throws {
+    let f = Fixture(); let token = randomNonce()
+    let env = try Pairing.makeRequest(macID: f.macID, deviceID: f.deviceID, token: token, approval: f.approvalKey, presence: f.presenceKey)
+    let r = try Pairing.verifyRequest(env, macID: f.macID, token: token)
+    let phone = Pairing.confirmationCode(macKey: f.macKey.publicKey, approvalKey: f.approvalKey.publicKey, presenceKey: f.presenceKey.publicKey, token: token)
+    let mac = Pairing.confirmationCode(macKey: f.macKey.publicKey,
+                                       approvalKey: try .init(rawRepresentation: r.approvalKey),
+                                       presenceKey: try .init(rawRepresentation: r.presenceKey), token: token)
+    #expect(phone == mac); #expect(phone.count == 6)
+    #expect(phone != Pairing.confirmationCode(macKey: f.macKey.publicKey, approvalKey: f.approvalKey.publicKey,
+                                              presenceKey: P256.Signing.PrivateKey().publicKey, token: token))
+}
+
+@Test func pairingRejectsWrongTokenAndBadPresenceProof() throws {
+    let f = Fixture(); let token = randomNonce()
+    let env = try Pairing.makeRequest(macID: f.macID, deviceID: f.deviceID, token: token, approval: f.approvalKey, presence: f.presenceKey)
+    #expect(throws: UnlockError.unexpectedParty) { try Pairing.verifyRequest(env, macID: f.macID, token: randomNonce()) }
+    // attacker re-signs a request that claims someone else's presence key
+    var r = try Pairing.verifyRequest(env, macID: f.macID, token: token)
+    r.presenceKey = P256.Signing.PrivateKey().publicKey.rawRepresentation
+    let forged = try Envelope.seal(r, signer: f.approvalKey)
+    #expect(throws: UnlockError.badSignature) { try Pairing.verifyRequest(forged, macID: f.macID, token: token) }
+}
+
+@Test func chunkingRoundTripOutOfOrderAndErrors() throws {
+    let data = Data((0..<500).map { UInt8($0 % 251) })
+    var frames = try Chunker.split(data, messageID: 0x1234, mtu: 100)
+    #expect(frames.count == 6); #expect(frames.allSatisfy { $0.count <= 100 })
+    frames.reverse()
+    var r = Reassembler(); var out: Data?
+    for f in frames { out = try r.add(f) }
+    #expect(out == data)
+    #expect(throws: UnlockError.chunkError) { try Chunker.split(Data(count: 100_000), messageID: 1, mtu: 20) }
+    #expect(throws: UnlockError.chunkError) { var r2 = Reassembler(); _ = try r2.add(Data([0, 1])) }
+}
+
+@Test func secureEnclaveKeySignsWhenAvailable() throws {
+    guard SecureEnclave.isAvailable else { return }   // skipped on CI/VMs; real check happens on device
+    let key = try SecureEnclave.P256.Signing.PrivateKey()
+    let env = try Envelope.seal(Challenge.make(macID: UUID(), deviceID: UUID(), action: .unlock), signer: key)
+    _ = try env.open(Challenge.self, signedBy: key.publicKey)
+}
+
+@Test func unlockRequestOnceOnlyAndQRRoundTrip() throws {
+    let f = Fixture(); var g = ReplayGuard()
+    let env = try Envelope.seal(UnlockRequest.make(macID: f.macID, deviceID: f.deviceID, now: f.now), signer: f.presenceKey)
+    _ = try Verify.unlockRequest(env, macID: f.macID, deviceID: f.deviceID, phonePresenceKey: f.presenceKey.publicKey, guard: &g, now: f.now)
+    #expect(throws: UnlockError.replayed) {
+        try Verify.unlockRequest(env, macID: f.macID, deviceID: f.deviceID, phonePresenceKey: f.presenceKey.publicKey, guard: &g, now: f.now)
+    }
+    let qr = PairingQR(macID: f.macID, macName: "Mac", macKey: f.macKey.publicKey.rawRepresentation, token: randomNonce())
+    #expect(try PairingQR.decode(qr.encoded()) == qr)
+    #expect(throws: UnlockError.malformed) { try PairingQR.decode("nope") }
+}

@@ -1,8 +1,8 @@
 import SwiftUI
-import UnlockKit
 
 @main struct MacUnlockApp: App {
+    @State private var model = PhoneModel()
     var body: some Scene {
-        WindowGroup { Text("MacUnlock v\(protocolVersion)").padding() }
+        WindowGroup { ContentView(model: model) }
     }
 }

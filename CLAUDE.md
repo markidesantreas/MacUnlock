@@ -16,5 +16,5 @@ Read `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` and `do
 - Log with `os.Logger` using subsystem `com.macunlock` and a category per component.
 
 ## Workflow
-- Code is built and run by the owner in Xcode on the Mac; Claude cannot build here. Keep changes small enough to build and test in one go, and say exactly what to run and what to expect.
+- `xcodebuild -scheme MacUnlock-macOS -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build` (and `MacUnlock-iOS` with `generic/platform=iOS`) and `swift test` in `Packages/UnlockKit` work here. Running on devices, Bluetooth, Face ID and lock-screen behaviour are tested by the owner in Xcode. Keep changes small enough to build and test in one go, and say exactly what to run and what to expect.
 - Tick items in `docs/ROADMAP.md` as they are done; record spike results and new decisions in `docs/DECISIONS.md`.

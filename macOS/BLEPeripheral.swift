@@ -1,0 +1,106 @@
+import CoreBluetooth
+import UnlockKit
+import os
+
+/// Advertises the MacUnlock service. Phones subscribe to `request` and write to `response`.
+/// The link is untrusted: everything that arrives is verified by signature upstream.
+@MainActor final class BLEPeripheral: NSObject, @preconcurrency CBPeripheralManagerDelegate {
+    var onMessage: (Data) -> Void = { _ in }
+    var onSubscribe: () -> Void = {}
+    private(set) var stateText = "Starting"
+    private(set) var subscriberCount = 0
+
+    private let log = Logger(subsystem: "com.macunlock", category: "ble")
+    private var manager: CBPeripheralManager!
+    private var requestChar = CBMutableCharacteristic(type: CBUUID(string: BLE.requestUUID), properties: .notify,
+                                                      value: nil, permissions: .readable)
+    private var subscribed: [CBCentral] = []
+    private var reassemblers: [UUID: Reassembler] = [:]
+    private var outbox: [Data] = []
+    private var nextMessageID: UInt16 = 0
+    var onStateChange: () -> Void = {}
+
+    func start() { manager = CBPeripheralManager(delegate: self, queue: .main) }
+
+    /// Broadcast to every subscribed phone; each one checks the deviceID inside the signed message.
+    func send(_ message: Data) {
+        guard !subscribed.isEmpty else { return }
+        let mtu = subscribed.map(\.maximumUpdateValueLength).min() ?? 20
+        nextMessageID &+= 1
+        guard let frames = try? Chunker.split(message, messageID: nextMessageID, mtu: mtu) else {
+            log.error("message too large to send"); return
+        }
+        outbox.append(contentsOf: frames)
+        flush()
+    }
+
+    private func flush() {
+        while let frame = outbox.first {
+            guard manager.updateValue(frame, for: requestChar, onSubscribedCentrals: nil) else { return }
+            outbox.removeFirst()
+        }
+    }
+
+    private func setState(_ s: String) { stateText = s; onStateChange() }
+
+    // MARK: CBPeripheralManagerDelegate (queue is .main, so assumeIsolated is safe)
+
+    func peripheralManagerDidUpdateState(_ p: CBPeripheralManager) {
+        do {
+            switch p.state {
+            case .poweredOn:
+                let responseChar = CBMutableCharacteristic(type: CBUUID(string: BLE.responseUUID), properties: .write,
+                                                           value: nil, permissions: .writeable)
+                let service = CBMutableService(type: CBUUID(string: BLE.serviceUUID), primary: true)
+                service.characteristics = [requestChar, responseChar]
+                p.add(service)
+            case .unauthorized: setState("Bluetooth permission denied")
+            case .poweredOff: setState("Bluetooth is off")
+            default: setState("Bluetooth unavailable")
+            }
+        }
+    }
+
+    func peripheralManager(_ p: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        do {
+            if let error { log.error("add service: \(error.localizedDescription, privacy: .public)"); setState("Bluetooth error"); return }
+            p.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: BLE.serviceUUID)]])
+            setState("Advertising")
+        }
+    }
+
+    func peripheralManager(_ p: CBPeripheralManager, central: CBCentral, didSubscribeTo c: CBCharacteristic) {
+        do {
+            if !subscribed.contains(where: { $0.identifier == central.identifier }) { subscribed.append(central) }
+            subscriberCount = subscribed.count; onStateChange(); onSubscribe()
+        }
+    }
+
+    func peripheralManager(_ p: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom c: CBCharacteristic) {
+        do {
+            subscribed.removeAll { $0.identifier == central.identifier }
+            reassemblers[central.identifier] = nil
+            subscriberCount = subscribed.count; onStateChange()
+        }
+    }
+
+    func peripheralManagerIsReady(toUpdateSubscribers p: CBPeripheralManager) {
+        flush()
+    }
+
+    func peripheralManager(_ p: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        do {
+            for r in requests {
+                guard let value = r.value else { continue }
+                var re = reassemblers[r.central.identifier] ?? Reassembler()
+                do {
+                    if let full = try re.add(value) { onMessage(full) }
+                    reassemblers[r.central.identifier] = re
+                } catch {
+                    reassemblers[r.central.identifier] = nil   // drop a broken stream, ignore the rest
+                }
+            }
+            if let first = requests.first { p.respond(to: first, withResult: .success) }
+        }
+    }
+}

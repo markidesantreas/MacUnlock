@@ -46,3 +46,16 @@ Protocol and crypto code lives in one package used by both apps and unit-tested 
 
 ## D14 — Planning docs live in the repo as Markdown (2026-12-09)
 This folder is the single source of truth for decisions and plans.
+
+## D15 — Extra message `UnlockRequest` for the phone's Unlock button (2026-12-09)
+The Mac is the only side that issues challenges, so the phone's manual Unlock button sends a presence-key-signed `UnlockRequest`; the Mac replies with a normal challenge that still needs Face ID. It unlocks nothing by itself.
+
+## D16 — One key pair per phone, shared across Macs; Mac identity key is a Secure Enclave key blob in the Keychain (2026-12-09)
+Simpler than per-Mac keys and keeps FR1.7 working. The Mac stores the `SecureEnclave.P256` `dataRepresentation` in its data-protection keychain.
+- Revisit: if Spike S3 or free-provisioning entitlements stop the Mac keychain write from working.
+
+## D17 — Notification Approve action opens the app, then Face ID (2026-12-09)
+Until Spike S2 shows signing from the lock screen works, the Approve action uses `.foreground`. FR1.4 allows this fallback.
+
+## D18 — Pairing token has no expiry timer yet (2026-12-09)
+It lives until pairing completes or is cancelled (closing the pairing window cancels). Add a timeout before anyone else uses this.
