@@ -1,0 +1,72 @@
+# Roadmap
+
+Each milestone ends with something usable on real devices. Do the spikes first: they test the riskiest assumptions before the real code depends on them.
+
+## Milestone 0 — Project setup
+- [x] Create the Xcode project with iOS and macOS targets (see SETUP.md)
+- [x] Create the local Swift package `UnlockKit` and link it to both targets
+- [ ] `git init` (done), add `.gitignore` (done), first commit
+- [ ] Run an empty app on the iPhone and on the Mac
+
+## Technical spikes (throwaway code, before M1)
+| ID | Question | Pass criteria |
+|---|---|---|
+| **S1** | Can a non-sandboxed Mac app with Accessibility permission wake the display and type the password into the lock screen on the current macOS? How do we lock the screen reliably? | Lock → script unlocks within 2 s, 10/10 times, including after display sleep and system sleep |
+| **S2** | Can the iOS app, backgrounded and with the phone locked, receive a BLE notify from the Mac, post a notification, and sign with a Face ID–protected Secure Enclave key from the notification action? | Approve from the lock screen without opening the app; if impossible, record the fallback (action opens the app) |
+| **S3** | Can the Mac agent read the stored password from the Keychain while the screen is locked? | Read succeeds while locked, after sleep, and after the agent restarts |
+| **S4** | Does BLE reconnect reliably after the Mac sleeps/wakes and the phone goes in and out of range? | Reconnect within 5 s of wake, 10/10 times |
+
+Record the results in DECISIONS.md.
+
+## Milestone 1 — Unlock the lock screen
+**UnlockKit**
+- [ ] Message types: `Challenge`, `Approval`, `LockCommand`, `PairingRequest`, `PairingResponse`, versioned envelope
+- [ ] Encoding/decoding + chunking for BLE MTU
+- [ ] Signing and verification helpers (CryptoKit P-256, Secure Enclave keys on device, software keys in tests)
+- [ ] Replay protection: nonce store, expiry checks
+- [ ] Confirmation-code derivation for pairing
+- [ ] Unit tests for all of the above
+
+**Mac agent**
+- [ ] Menu-bar app, launch at login (`SMAppService`)
+- [ ] BLE peripheral: advertise service, `request`/`response` characteristics
+- [ ] Pairing UI: QR code, confirmation code, password entry + verification, Keychain storage
+- [ ] Lock/wake detection
+- [ ] Challenge issuing and response verification
+- [ ] Unlock (from S1) and lock
+- [ ] Audit log + "Recent activity" in the menu
+- [ ] Accessibility permission onboarding
+
+**iOS app**
+- [ ] BLE central with background scanning/reconnect
+- [ ] Pairing: QR scanner, key creation, confirmation code
+- [ ] Notification with Approve / Deny actions
+- [ ] Face ID signing of approvals
+- [ ] Main screen: paired Macs, Lock / Unlock buttons, connection status
+
+**Done when:** you lock the Mac, a notification arrives on the iPhone, Face ID → Mac unlocked, and a replayed approval is rejected.
+
+## Milestone 2 — Proximity and auto-lock
+- [ ] RSSI sampling and smoothing on the phone; signed presence reports
+- [ ] Proximity state machine on the Mac with hysteresis
+- [ ] Auto-lock on away / disconnect
+- [ ] Wake + prompt on approach
+- [ ] Opt-in auto-unlock with guardrails
+- [ ] Per-Mac settings UI (thresholds, timers, auto-unlock, passphrase)
+- [ ] Calibration helper ("stand at your desk", "walk away")
+
+## Milestone 3 — Admin prompts
+- [ ] Set up a macOS VM for plugin development (UTM or Virtualization framework)
+- [ ] Minimal authorization plugin that logs and passes through
+- [ ] Phone-approval mechanism for admin rights, with password fallback
+- [ ] Safe install/uninstall script with automatic rollback
+- [ ] Decide whether to move lock-screen unlock to the plugin
+- [ ] (Stretch) PAM module for `sudo`
+
+## Milestone 4 — Remote lock/unlock
+- [ ] Choose a relay (CloudKit / APNs / self-hosted) — may require a paid developer account
+- [ ] Passphrase factor end to end
+- [ ] Remote unlock off by default, per-Mac toggle
+
+## Later / paid version
+- Touch ID testing, Apple Watch, multiple-user Macs, notarized installer, privacy policy, security review.
