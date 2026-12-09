@@ -59,3 +59,17 @@ Until Spike S2 shows signing from the lock screen works, the Approve action uses
 
 ## D18 — Pairing token has no expiry timer yet (2026-12-09)
 It lives until pairing completes or is cancelled (closing the pairing window cancels). Add a timeout before anyone else uses this.
+
+## D19 — "Present" means an authenticated Bluetooth link, not just any connection (2026-12-09)
+A Bluetooth connection only counts as the phone after it sends a valid signed message (a presence report, approval, lock or unlock request). An unrelated device connecting cannot hold off auto-lock. A phone that is connected but locked cannot sign reports (presence key is `WhenUnlocked`), so it counts as near for as long as the link stays up; only a dropped link or a signed "far" reading starts the away timer.
+- Limitation: if the phone is locked when it reconnects, nothing authenticates it until it sends a signed message (e.g. approving a challenge), so the Mac may auto-lock after the delay. Revisit after real-world tests (S4).
+
+## D20 — Auto-lock settings live on the Mac; delay options 30 s, 1 min, 5 min, 10 min (2026-12-09)
+The Mac enforces locking, so its menu holds the toggle and delay. One delay covers both "phone far away" and "phone disconnected". Off by default. After an auto-lock the Mac will not lock again until the phone has been near again, so a manual unlock while the phone is away is not undone.
+
+## D21 — Auto-unlock only on wake or approach, never continuously (2026-12-09)
+Off by default and only available while auto-lock is on (so the Mac re-locks when you leave). It is armed for 15 s after the display wakes or the phone approaches, and then needs: Mac locked, not locked out, a signed report under 12 s old, signal at or above the near threshold, and Face ID in the app within the chosen window (15 min / 1 h / 4 h; the Mac checks the signed timestamp). A phone-initiated lock blocks auto-unlock until the phone leaves and returns. Known trade-off: anyone who wakes the Mac while your unlocked phone is nearby gets in.
+
+## D22 — Distances are dBm thresholds with a hysteresis band, set by calibration (2026-12-09)
+Defaults: near -65 dBm, away -80 dBm. The calibration window measures "at desk" and "where it should lock" for 8 s each, then sets away = a quarter of the way from the far reading to the desk reading and near at least 6 dB above it. Needs at least 15 dB of difference.
+- Risk: iOS suspends timers in the background, so signed readings may stop when the app is not running. Treated as "no reading", not "away".

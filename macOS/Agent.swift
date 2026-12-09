@@ -32,15 +32,32 @@ struct PairingSession {
     private var pending: [Data: (device: UUID, envelope: Envelope)] = [:]   // challenge digest -> issued challenge
     private var failures: [Date] = []
 
+    // Proximity (M2)
+    let settings = Settings()
+    private struct Reading { var rssi: Double; var faceIDAt: Date?; var at: Date }
+    private var readings: [UUID: Reading] = [:]            // device -> latest verified report
+    private var trackers: [UUID: ProximityTracker] = [:]
+    private var authedCentrals: [UUID: UUID] = [:]         // Bluetooth connection -> device, set only by a valid signed message
+    private var currentCentral: UUID?
+    private var timer: Timer?
+    private var autoUnlockArmedUntil = Date.distantPast
+    private var holdAutoUnlock = false                     // phone-initiated lock: no auto-unlock until the phone leaves and returns
+    private var calSamples: [Double] = []
+    private var collecting = false
+    private(set) var calibration: Calibration?
+
     init() {
         devices = store.load()
         do { identity = try MacIdentity.loadOrCreate() } catch {
             startupError = "Identity key failed: \(error)"; log.error("\(error)"); status = "Error"; return
         }
         monitor.onLocked = { [weak self] in self?.screenLocked() }
-        monitor.onWake = { [weak self] in self?.issueChallengesIfLocked() }
+        monitor.onWake = { [weak self] in self?.woke() }
         monitor.onUnlocked = { [weak self] in self?.screenUnlocked() }
-        ble.onMessage = { [weak self] data in self?.receive(data) }
+        ble.onMessage = { [weak self] data, central in self?.currentCentral = central; self?.receive(data); self?.currentCentral = nil }
+        ble.onDisconnect = { [weak self] central in self?.authedCentrals[central] = nil; self?.evaluate() }
+        settings.onChange = { [weak self] in self?.updateTimer(); self?.evaluate() }
+        updateTimer()
         ble.onSubscribe = { [weak self] in self?.issueChallengesIfLocked() }
         ble.onStateChange = { [weak self] in self?.refreshStatus() }
         ble.start()
@@ -54,11 +71,133 @@ struct PairingSession {
 
     // MARK: Lock events
 
-    private func screenLocked() { audit.record("Screen locked"); issueChallengesIfLocked() }
+    private func screenLocked() { audit.record("Screen locked"); if !holdAutoUnlock { issueChallengesIfLocked() } }
 
     private func screenUnlocked() {
         pending.removeAll()
         if lockedOut { lockedOut = false; failures.removeAll(); audit.record("Manual login: challenges re-enabled"); refreshStatus() }
+    }
+
+    // MARK: Proximity
+
+    private func updateTimer() {
+        timer?.invalidate(); timer = nil
+        guard settings.autoLockEnabled else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.evaluate() }
+        }
+    }
+
+    private func freshRSSI(_ id: UUID) -> Double? {
+        guard let r = readings[id], Date().timeIntervalSince(r.at) <= 12 else { return nil }
+        return r.rssi
+    }
+
+    /// Feeds the facts into each phone's tracker, then acts: approach -> wake and prompt, away long enough -> lock.
+    private func evaluate() {
+        let now = Date(), cfg = settings.config
+        var approached = false
+        for d in devices {
+            var t = trackers[d.id] ?? ProximityTracker()
+            if t.update(connected: authedCentrals.values.contains(d.id), rssi: freshRSSI(d.id), config: cfg, now: now) { approached = true }
+            if t.state == .away { holdAutoUnlock = false }
+            trackers[d.id] = t
+        }
+        let all = devices.compactMap { trackers[$0.id] }
+        if approached { phoneApproached() }
+        if settings.autoLockEnabled, !all.isEmpty, all.count == devices.count, !LockMonitor.isLocked,
+           all.allSatisfy({ $0.shouldLock(config: cfg, now: now) }) {
+            audit.record("Auto-lock: phone away for \(settings.lockDelay.label)")
+            ScreenController.lock()
+            for d in devices { trackers[d.id]?.didLock() }
+        }
+    }
+
+    private func phoneApproached() {
+        guard LockMonitor.isLocked else { return }
+        audit.record("Phone approached")
+        ScreenController.wakeDisplay()
+        autoUnlockArmedUntil = Date().addingTimeInterval(15)
+        if !tryAutoUnlock() { issueChallengesIfLocked() }
+    }
+
+    private func woke() {
+        guard LockMonitor.isLocked else { return }
+        autoUnlockArmedUntil = Date().addingTimeInterval(15)
+        if !tryAutoUnlock() { issueChallengesIfLocked() }
+    }
+
+    /// Opt-in. Every guardrail must hold: setting on, armed by a wake/approach in the last 15 s, screen locked,
+    /// not locked out, not held after a phone-initiated lock, and a fresh signed report that is near with recent Face ID.
+    @discardableResult private func tryAutoUnlock() -> Bool {
+        let now = Date(), cfg = settings.config
+        guard settings.autoUnlockEnabled, settings.autoLockEnabled, !lockedOut, !holdAutoUnlock,
+              now < autoUnlockArmedUntil, LockMonitor.isLocked else { return false }
+        for d in devices {
+            guard let r = readings[d.id], now.timeIntervalSince(r.at) <= 12, r.rssi >= cfg.near,
+                  trackers[d.id]?.state == .near,
+                  Verify.faceIDIsRecent(r.faceIDAt, window: TimeInterval(settings.faceIDWindow.rawValue), now: now) else { continue }
+            autoUnlockArmedUntil = .distantPast   // one attempt per wake
+            Task {
+                do { try await ScreenController.unlock(); audit.record("Auto-unlocked: \(d.name) is near") }
+                catch { fail("Auto-unlock failed: \(error)") }
+            }
+            return true
+        }
+        return false
+    }
+
+    var proximitySummary: String {
+        guard let d = devices.first else { return "No device paired" }
+        let rssi = freshRSSI(d.id).map { " (\(Int($0)) dBm)" } ?? ""
+        switch trackers[d.id]?.state ?? .unknown {
+        case .unknown: return "\(d.name): not seen yet"
+        case .near: return "\(d.name): near\(rssi)"
+        case .away: return "\(d.name): away\(rssi)"
+        }
+    }
+
+    // MARK: Calibration
+
+    struct Calibration {
+        enum Stage { case intro, measuringDesk, midway, measuringAway, done, failed }
+        var stage = Stage.intro
+        var deskAvg: Double?
+        var message: String?
+    }
+
+    func startCalibration() { calibration = Calibration() }
+    func endCalibration() { calibration = nil; collecting = false }
+
+    /// Collects readings for a few seconds. The phone app must be open and unlocked so it can sign reports.
+    func measureCalibrationStep() async {
+        guard var c = calibration else { return }
+        let atDesk = c.stage == .intro
+        guard atDesk || c.stage == .midway else { return }
+        c.stage = atDesk ? .measuringDesk : .measuringAway
+        calibration = c
+        calSamples = []; collecting = true
+        try? await Task.sleep(for: .seconds(8))
+        collecting = false
+        guard var c = calibration else { return }
+        guard calSamples.count >= 2 else {
+            c.stage = .failed; c.message = "No readings. Keep the MacUnlock app open and unlocked on your phone."
+            calibration = c; return
+        }
+        let avg = calSamples.reduce(0, +) / Double(calSamples.count)
+        if atDesk { c.deskAvg = avg; c.stage = .midway; calibration = c; return }
+        let desk = c.deskAvg ?? avg, spread = desk - avg
+        guard spread >= 15 else {
+            c.stage = .failed; c.message = "Only \(Int(spread)) dB difference. Walk further away (or put a wall between) and try again."
+            calibration = c; return
+        }
+        let away = (avg + 0.25 * spread).rounded()
+        settings.awayThreshold = away
+        settings.nearThreshold = (away + max(6, 0.35 * spread)).rounded()
+        c.stage = .done
+        c.message = "Away below \(Int(settings.awayThreshold)) dBm, near above \(Int(settings.nearThreshold)) dBm."
+        calibration = c
+        audit.record("Calibrated: \(c.message ?? "")")
     }
 
     private func issueChallengesIfLocked() {
@@ -68,6 +207,8 @@ struct PairingSession {
 
     private func issueChallenge(for deviceID: UUID) {
         guard let identity, !lockedOut, ble.subscriberCount > 0 else { return }
+        // A phone that is connected but far away shouldn't be pestered; a reconnecting one (not yet authenticated) should.
+        if trackers[deviceID]?.state == .away && authedCentrals.values.contains(deviceID) { return }
         let now = Date()
         pending = pending.filter { ($0.value.envelope.expiryHint ?? .distantPast) > now }
         if pending.values.contains(where: { $0.device == deviceID }) { return }   // one live challenge per phone
@@ -92,6 +233,7 @@ struct PairingSession {
             case .approval: try handleApproval(env)
             case .lockCommand: try handleLock(env)
             case .unlockRequest: try handleUnlockRequest(env)
+            case .presenceReport: try handlePresence(env)
             case .challenge, .pairingResponse: throw UnlockError.wrongMessageType
             }
         } catch { fail("Rejected message: \(error)") }
@@ -112,6 +254,7 @@ struct PairingSession {
         pending[digest] = nil   // single use, whatever happens next
         let a = try Verify.approval(env, issued: entry.envelope, macKey: identity.key.publicKey,
                                     phoneApprovalKey: try key(dev.approvalKey), guard: &replay)
+        markAuthed(dev)
         guard a.approved else { audit.record("Unlock denied on \(dev.name)"); return }
         Task {
             do { try await ScreenController.unlock(); audit.record("Unlocked by \(dev.name)") }
@@ -124,6 +267,8 @@ struct PairingSession {
         let dev = try device(for: env)
         _ = try Verify.lockCommand(env, macID: identity.id, deviceID: dev.id,
                                    phonePresenceKey: try key(dev.presenceKey), guard: &replay)
+        markAuthed(dev)
+        holdAutoUnlock = true
         audit.record("Locked by \(dev.name)")
         ScreenController.lock()
     }
@@ -133,9 +278,27 @@ struct PairingSession {
         let dev = try device(for: env)
         _ = try Verify.unlockRequest(env, macID: identity.id, deviceID: dev.id,
                                      phonePresenceKey: try key(dev.presenceKey), guard: &replay)
+        markAuthed(dev)
         audit.record("Unlock requested from \(dev.name)")
         ScreenController.wakeDisplay()
         issueChallengesIfLocked()
+    }
+
+    private func handlePresence(_ env: Envelope) throws {
+        guard let identity else { return }
+        let dev = try device(for: env)
+        let r = try Verify.presence(env, macID: identity.id, deviceID: dev.id,
+                                    phonePresenceKey: try key(dev.presenceKey), guard: &replay)
+        markAuthed(dev)
+        readings[dev.id] = Reading(rssi: Double(r.rssi), faceIDAt: r.faceIDAt, at: Date())
+        if collecting { calSamples.append(Double(r.rssi)) }
+        evaluate()
+        tryAutoUnlock()
+    }
+
+    /// A Bluetooth connection counts as "the phone" only after it has sent a valid signed message.
+    private func markAuthed(_ dev: PairedDevice) {
+        if let c = currentCentral { authedCentrals[c] = dev.id }
     }
 
     /// After 5 failures in 5 minutes, stop issuing challenges until the next manual login.
@@ -198,6 +361,7 @@ struct PairingSession {
 
     func remove(_ device: PairedDevice) {
         devices.removeAll { $0.id == device.id }
+        trackers[device.id] = nil; readings[device.id] = nil
         try? store.save(devices)
         audit.record("Removed \(device.name)")
     }

@@ -17,4 +17,4 @@ Personal project for now; a paid version may be evaluated later.
 
 ## Status
 
-Planning complete. Next: Milestone 1, starting with the technical spikes in ROADMAP.md.
+Milestones 1 and 2 are written and compile; neither has been run on devices yet. Next: device testing and the technical spikes in ROADMAP.md.

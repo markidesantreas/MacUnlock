@@ -5,7 +5,8 @@ import os
 /// Advertises the MacUnlock service. Phones subscribe to `request` and write to `response`.
 /// The link is untrusted: everything that arrives is verified by signature upstream.
 @MainActor final class BLEPeripheral: NSObject, @preconcurrency CBPeripheralManagerDelegate {
-    var onMessage: (Data) -> Void = { _ in }
+    var onMessage: (Data, UUID) -> Void = { _, _ in }   // message, sending central's connection ID
+    var onDisconnect: (UUID) -> Void = { _ in }
     var onSubscribe: () -> Void = {}
     private(set) var stateText = "Starting"
     private(set) var subscriberCount = 0
@@ -80,7 +81,7 @@ import os
         do {
             subscribed.removeAll { $0.identifier == central.identifier }
             reassemblers[central.identifier] = nil
-            subscriberCount = subscribed.count; onStateChange()
+            subscriberCount = subscribed.count; onStateChange(); onDisconnect(central.identifier)
         }
     }
 
@@ -94,7 +95,7 @@ import os
                 guard let value = r.value else { continue }
                 var re = reassemblers[r.central.identifier] ?? Reassembler()
                 do {
-                    if let full = try re.add(value) { onMessage(full) }
+                    if let full = try re.add(value) { onMessage(full, r.central.identifier) }
                     reassemblers[r.central.identifier] = re
                 } catch {
                     reassemblers[r.central.identifier] = nil   // drop a broken stream, ignore the rest

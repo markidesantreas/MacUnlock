@@ -9,7 +9,15 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { Text(model.status) }
+                Section {
+                    Text(model.status)
+                    if let r = model.rssi { LabeledContent("Signal to Mac", value: "\(r) dBm") }
+                    LabeledContent("Face ID for auto-unlock") {
+                        if let t = model.faceIDAt { Text(t, style: .relative).foregroundStyle(.secondary) + Text(" ago").foregroundStyle(.secondary) }
+                        else { Text("never").foregroundStyle(.secondary) }
+                    }
+                    Button("Verify with Face ID now") { Task { await model.verifyFaceID() } }
+                }
                 if let p = model.pending {
                     Section("Unlock request") {
                         Text("Unlock \(p.mac.name)?")

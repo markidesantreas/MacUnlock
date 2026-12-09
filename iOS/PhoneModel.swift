@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import UnlockKit
 import UserNotifications
+import LocalAuthentication
 import os
 
 struct PendingApproval: Identifiable {
@@ -25,6 +26,9 @@ struct PairingFlow {
     private(set) var pairing: PairingFlow?
     private(set) var status = "Starting"
     var error: String?
+    private(set) var rssi: Int?
+    private(set) var faceIDAt: Date? = UserDefaults.standard.object(forKey: "faceIDAt") as? Date
+    private var smoother = RSSISmoother()
 
     private let log = Logger(subsystem: "com.macunlock", category: "phone")
     private let ble = BLECentral()
@@ -34,7 +38,12 @@ struct PairingFlow {
     override init() {
         super.init()
         ble.onMessage = { [weak self] in self?.receive($0) }
-        ble.onChange = { [weak self] in self?.status = self?.ble.stateText ?? "" }
+        ble.onChange = { [weak self] in
+            guard let self else { return }
+            status = ble.stateText
+            if ble.connectedCount == 0 { smoother.reset(); rssi = nil }
+        }
+        ble.onRSSI = { [weak self] in self?.sendPresence(rawRSSI: $0) }
         ble.start()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -101,11 +110,42 @@ struct PairingFlow {
             let key = try PhoneKeys.approval(reason: "Unlock \(p.mac.name)")
             let env = try await Task.detached { try Envelope.seal(a, signer: key) }.value   // Face ID prompt happens here
             pending = nil
+            markFaceID()
             try send(env)
         } catch { self.error = "Approval failed: \(error)" }
     }
 
     func deny() { pending = nil }
+
+    // MARK: Presence (Milestone 2)
+
+    private func markFaceID() {
+        faceIDAt = Date()
+        UserDefaults.standard.set(faceIDAt, forKey: "faceIDAt")
+    }
+
+    /// Lets the user refresh the Face ID time that auto-unlock on the Mac relies on.
+    func verifyFaceID() async {
+        let ctx = LAContext()
+        do {
+            if try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "Allow auto-unlock on your Mac for a while") {
+                markFaceID()
+            }
+        } catch { self.error = "Face ID: \(error.localizedDescription)" }
+    }
+
+    /// Smooths the reading and sends a signed report to each paired Mac. If the phone is locked the presence key
+    /// can't sign, so nothing is sent: failure is safe (the Mac just sees no readings).
+    /// shortcut: one RSSI for all Macs, correct only with a single connected Mac; key readings per peripheral if you pair several.
+    private func sendPresence(rawRSSI: Int) {
+        rssi = Int(smoother.add(Double(rawRSSI)).rounded())
+        guard let rssi, let key = try? PhoneKeys.presence() else { return }
+        for mac in macs {
+            let report = PresenceReport.make(macID: mac.id, deviceID: deviceID, rssi: rssi, faceIDAt: faceIDAt)
+            if let env = try? Envelope.seal(report, signer: key) { try? send(env) }
+        }
+    }
+
 
     func lock(_ mac: PairedMac) {
         do { try send(Envelope.seal(LockCommand.make(macID: mac.id, deviceID: deviceID), signer: PhoneKeys.presence())) }

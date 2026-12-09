@@ -7,6 +7,8 @@ import os
 @MainActor final class BLECentral: NSObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     var onMessage: (Data) -> Void = { _ in }
     var onChange: () -> Void = {}
+    var onRSSI: (Int) -> Void = { _ in }
+    private var rssiLoops: Set<UUID> = []
     private(set) var stateText = "Starting"
 
     private let log = Logger(subsystem: "com.macunlock", category: "ble")
@@ -70,7 +72,7 @@ import os
     func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { manager.connect(p) }
 
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        responseChars[p.identifier] = nil; reassemblers[p.identifier] = nil
+        responseChars[p.identifier] = nil; reassemblers[p.identifier] = nil; rssiLoops.remove(p.identifier)
         stateText = "Looking for your Mac"; onChange()
         manager.connect(p)   // pending connect: iOS completes it when the Mac is back in range
     }
@@ -86,7 +88,18 @@ import os
             if c.uuid == CBUUID(string: BLE.requestUUID) { p.setNotifyValue(true, for: c) }
             if c.uuid == CBUUID(string: BLE.responseUUID) { responseChars[p.identifier] = c }
         }
-        if responseChars[p.identifier] != nil { stateText = "Connected"; onChange() }
+        if responseChars[p.identifier] != nil {
+            stateText = "Connected"; onChange()
+            if rssiLoops.insert(p.identifier).inserted { p.readRSSI() }
+        }
+    }
+
+    /// Signal strength is read every ~3 s while connected and the app is running (iOS suspends timers in the background).
+    func peripheral(_ p: CBPeripheral, didReadRSSI rssi: NSNumber, error: Error?) {
+        if error == nil, rssi.intValue < 0 { onRSSI(rssi.intValue) }   // 127 means "unavailable"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak p] in
+            if let p, p.state == .connected { p.readRSSI() }
+        }
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {

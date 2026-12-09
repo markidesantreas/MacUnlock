@@ -159,3 +159,90 @@ private struct Fixture {
     #expect(try PairingQR.decode(qr.encoded()) == qr)
     #expect(throws: UnlockError.malformed) { try PairingQR.decode("nope") }
 }
+
+// MARK: Presence and proximity
+
+private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+private let cfg = ProximityConfig(near: -65, away: -80, lockDelay: 60)
+
+@Test func presenceReportVerifiedOnceAndFaceIDWindow() throws {
+    let f = Fixture(); var g = ReplayGuard()
+    let r = PresenceReport.make(macID: f.macID, deviceID: f.deviceID, rssi: -60, faceIDAt: f.now.addingTimeInterval(-600), now: f.now)
+    let env = try Envelope.seal(r, signer: f.presenceKey)
+    let got = try Verify.presence(env, macID: f.macID, deviceID: f.deviceID, phonePresenceKey: f.presenceKey.publicKey, guard: &g, now: f.now)
+    #expect(got.rssi == -60)
+    #expect(throws: UnlockError.replayed) {
+        try Verify.presence(env, macID: f.macID, deviceID: f.deviceID, phonePresenceKey: f.presenceKey.publicKey, guard: &g, now: f.now)
+    }
+    #expect(throws: UnlockError.badSignature) {   // approval key must not be accepted for presence
+        var g2 = ReplayGuard()
+        return try Verify.presence(env, macID: f.macID, deviceID: f.deviceID, phonePresenceKey: f.approvalKey.publicKey, guard: &g2, now: f.now)
+    }
+    #expect(Verify.faceIDIsRecent(r.faceIDAt, window: 3600, now: f.now))
+    #expect(!Verify.faceIDIsRecent(r.faceIDAt, window: 300, now: f.now))
+    #expect(!Verify.faceIDIsRecent(nil, window: 3600, now: f.now))
+    #expect(!Verify.faceIDIsRecent(f.now.addingTimeInterval(3600), window: 7200, now: f.now))   // dated in the future
+}
+
+@Test func smootherAveragesAndResets() {
+    var s = RSSISmoother(alpha: 0.5)
+    #expect(s.add(-60) == -60); #expect(s.add(-80) == -70)
+    s.reset(); #expect(s.value == nil)
+}
+
+@Test func locksOnlyAfterDelayWhenDisconnected() {
+    var t = ProximityTracker()
+    t.update(connected: true, rssi: -50, config: cfg, now: t0)
+    t.update(connected: false, rssi: nil, config: cfg, now: t0.addingTimeInterval(10))
+    #expect(!t.shouldLock(config: cfg, now: t0.addingTimeInterval(69)))
+    #expect(t.shouldLock(config: cfg, now: t0.addingTimeInterval(70)))
+}
+
+@Test func neverSeenPhoneNeverLocks() {
+    var t = ProximityTracker()
+    t.update(connected: false, rssi: nil, config: cfg, now: t0)
+    #expect(!t.shouldLock(config: cfg, now: t0.addingTimeInterval(9999)))
+}
+
+@Test func hysteresisBandKeepsState() {
+    var t = ProximityTracker()
+    t.update(connected: true, rssi: -50, config: cfg, now: t0)
+    t.update(connected: true, rssi: -72, config: cfg, now: t0)      // between away and near: stays near
+    #expect(t.state == .near)
+    t.update(connected: true, rssi: -85, config: cfg, now: t0)
+    #expect(t.state == .away)
+    t.update(connected: true, rssi: -72, config: cfg, now: t0)      // between: stays away
+    #expect(t.state == .away)
+    let approached = t.update(connected: true, rssi: -60, config: cfg, now: t0)
+    #expect(approached)   // approach reported once
+    #expect(t.state == .near)
+}
+
+@Test func lockedPhoneWithoutReadingsStaysNear() {
+    var t = ProximityTracker()
+    t.update(connected: true, rssi: -55, config: cfg, now: t0)
+    for i in 1...200 { t.update(connected: true, rssi: nil, config: cfg, now: t0.addingTimeInterval(Double(i))) }
+    #expect(t.state == .near)
+    #expect(!t.shouldLock(config: cfg, now: t0.addingTimeInterval(1000)))
+}
+
+@Test func reconnectingWithoutReadingCountsAsApproach() {
+    var t = ProximityTracker()
+    t.update(connected: true, rssi: -55, config: cfg, now: t0)
+    t.update(connected: false, rssi: nil, config: cfg, now: t0.addingTimeInterval(5))
+    let approached = t.update(connected: true, rssi: nil, config: cfg, now: t0.addingTimeInterval(20))
+    #expect(approached)
+    #expect(t.state == .near)
+}
+
+@Test func noRelockAfterLockUntilPhoneReturns() {
+    var t = ProximityTracker()
+    t.update(connected: true, rssi: -50, config: cfg, now: t0)
+    t.update(connected: false, rssi: nil, config: cfg, now: t0)
+    #expect(t.shouldLock(config: cfg, now: t0.addingTimeInterval(61)))
+    t.didLock()
+    #expect(!t.shouldLock(config: cfg, now: t0.addingTimeInterval(500)))   // user unlocks manually while phone is away
+    t.update(connected: true, rssi: -50, config: cfg, now: t0.addingTimeInterval(600))
+    t.update(connected: false, rssi: nil, config: cfg, now: t0.addingTimeInterval(700))
+    #expect(t.shouldLock(config: cfg, now: t0.addingTimeInterval(761)))
+}

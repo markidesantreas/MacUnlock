@@ -49,13 +49,15 @@ Record the results in DECISIONS.md.
 **Done when:** you lock the Mac, a notification arrives on the iPhone, Face ID → Mac unlocked, and a replayed approval is rejected.
 
 ## Milestone 2 — Proximity and auto-lock
-- [ ] RSSI sampling and smoothing on the phone; signed presence reports
-- [ ] Proximity state machine on the Mac with hysteresis
-- [ ] Auto-lock on away / disconnect
-- [ ] Wake + prompt on approach
-- [ ] Opt-in auto-unlock with guardrails
-- [ ] Per-Mac settings UI (thresholds, timers, auto-unlock, passphrase)
-- [ ] Calibration helper ("stand at your desk", "walk away")
+- [x] RSSI sampling and smoothing on the phone; signed presence reports
+- [x] Proximity state machine on the Mac with hysteresis
+- [x] Auto-lock on away / disconnect
+- [x] Wake + prompt on approach
+- [x] Opt-in auto-unlock with guardrails
+- [x] Per-Mac settings UI (auto-lock toggle + 30 s / 1 / 5 / 10 min delay, auto-unlock + Face ID window, thresholds) — passphrase left for M4
+- [x] Calibration helper ("stand at your desk", "walk away")
+
+*Built and compiling; the proximity state machine is unit-tested. Nothing has run on devices yet.*
 
 ## Milestone 3 — Admin prompts
 - [ ] Set up a macOS VM for plugin development (UTM or Virtualization framework)

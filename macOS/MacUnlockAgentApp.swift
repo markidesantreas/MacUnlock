@@ -16,6 +16,11 @@ import UnlockKit
             PairingView(agent: agent)
         }
         .windowResizability(.contentSize)
+
+        Window("Calibrate distance", id: "calibrate") {
+            CalibrationView(agent: agent)
+        }
+        .windowResizability(.contentSize)
     }
 }
 
@@ -31,6 +36,9 @@ struct MenuView: View {
             if !ScreenController.hasAccessibility {
                 Button("Grant Accessibility (needed to unlock)") { ScreenController.requestAccessibility() }
             }
+            Text(agent.proximitySummary).font(.caption).foregroundStyle(.secondary)
+            Divider()
+            SettingsSection(agent: agent)
             Divider()
             Text("Paired devices").font(.subheadline).foregroundStyle(.secondary)
             if agent.devices.isEmpty { Text("None yet").font(.caption) }
@@ -96,5 +104,70 @@ enum QRImage {
         guard let out = f.outputImage?.transformed(by: .init(scaleX: 8, y: 8)) else { return nil }
         let rep = NSCIImageRep(ciImage: out)
         let img = NSImage(size: rep.size); img.addRepresentation(rep); return img
+    }
+}
+
+struct SettingsSection: View {
+    let agent: Agent
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        @Bindable var s = agent.settings
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Auto-lock when my phone leaves", isOn: $s.autoLockEnabled)
+            if s.autoLockEnabled {
+                Picker("Lock after", selection: $s.lockDelay) {
+                    ForEach(LockDelay.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("Counts from when the phone is out of range or disconnected.").font(.caption).foregroundStyle(.secondary)
+                Toggle("Auto-unlock when my phone is near (advanced)", isOn: $s.autoUnlockEnabled)
+                if s.autoUnlockEnabled {
+                    Picker("Face ID needed within", selection: $s.faceIDWindow) {
+                        ForEach(FaceIDWindow.allCases) { Text($0.label).tag($0) }
+                    }
+                    Text("Unlocks when you wake this Mac with the phone unlocked, nearby, and Face ID passed recently. Anyone who wakes the Mac while your unlocked phone is near can get in.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            HStack {
+                Text("Near ≥ \(Int(s.nearThreshold)) dBm · away ≤ \(Int(s.awayThreshold)) dBm").font(.caption)
+                Spacer()
+                Button("Calibrate…") { agent.startCalibration(); openWindow(id: "calibrate"); NSApp.activate(ignoringOtherApps: true) }.buttonStyle(.link)
+                Button("Reset") { s.resetDistances() }.buttonStyle(.link)
+            }
+        }
+    }
+}
+
+struct CalibrationView: View {
+    let agent: Agent
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Calibrate distance").font(.headline)
+            Text("Keep the MacUnlock app open and unlocked on your phone.").font(.caption).foregroundStyle(.secondary)
+            if let c = agent.calibration {
+                switch c.stage {
+                case .intro:
+                    Text("1. Hold your phone where you usually sit at this Mac.")
+                    Button("Measure (8 s)") { Task { await agent.measureCalibrationStep() } }.keyboardShortcut(.defaultAction)
+                case .measuringDesk, .measuringAway: ProgressView("Measuring…")
+                case .midway:
+                    Text("2. Walk to where the Mac should lock, then measure.")
+                    Button("Measure (8 s)") { Task { await agent.measureCalibrationStep() } }.keyboardShortcut(.defaultAction)
+                case .done:
+                    Text(c.message ?? "").font(.callout)
+                    Button("Done") { agent.endCalibration() }
+                case .failed:
+                    Text(c.message ?? "Failed").foregroundStyle(.red)
+                    Button("Start over") { agent.startCalibration() }
+                }
+            } else {
+                Button("Start") { agent.startCalibration() }
+            }
+        }
+        .padding(24).frame(width: 360, height: 220)
+        .onDisappear { agent.endCalibration() }
     }
 }
