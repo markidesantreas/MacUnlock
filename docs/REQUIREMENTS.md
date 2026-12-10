@@ -12,9 +12,9 @@
 ### M1: Unlock the lock screen
 - **FR1.1** Pair an iPhone/iPad with a Mac once, in person: QR code shown on the Mac, plus a confirmation code shown on both devices.
 - **FR1.2** When the Mac wakes or is locked, the paired phone receives an unlock request as a notification.
-- **FR1.3** Approving requires Face ID (the device passcode is Apple's built-in fallback).
+- **FR1.3** Approving requires Face ID (the device passcode is Apple's built-in fallback). The user may let one Face ID cover approvals for up to 10 minutes (D25).
 - **FR1.4** The user can approve from the notification. Opening the app is acceptable as a fallback if iOS requires it.
-- **FR1.5** The user can lock and unlock the Mac manually from the phone app.
+- **FR1.5** The user can lock and unlock the Mac manually from the phone app. The app shows only the button that applies to the Mac's current lock state (D26).
 - **FR1.6** The Mac user's password is stored only on the Mac and never leaves it.
 - **FR1.7** Multiple paired phones per Mac and multiple Macs per phone. The data model supports this from day one; the UI can come later.
 

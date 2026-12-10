@@ -13,8 +13,10 @@ Personal project for now; a paid version may be evaluated later.
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log: what was decided and why |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones, task breakdown, technical spikes |
 | [docs/SETUP.md](docs/SETUP.md) | Creating the Xcode project and running on devices |
+| [docs/TESTING.md](docs/TESTING.md) | Device test scenarios, results and issue list |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | What changed, by date and commit |
 | [CLAUDE.md](CLAUDE.md) | Conventions for coding sessions with Claude |
 
 ## Status
 
-Milestones 1 and 2 are written and compile; neither has been run on devices yet. Next: device testing and the technical spikes in ROADMAP.md.
+Milestones 1 and 2 run on devices: unlock from the phone, notifications, lock, auto-lock and unlocking after long idle pass (see docs/TESTING.md). Next: the remaining M2 tests (T21–T25) and the new UI checks (T28–T36). Changes by date are in docs/CHANGELOG.md.

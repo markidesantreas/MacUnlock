@@ -34,7 +34,7 @@ Record the results in DECISIONS.md.
 - [x] Lock/wake detection
 - [x] Challenge issuing and response verification
 - [x] Unlock (from S1) and lock — code written, S1 not yet run
-- [x] Audit log + "Recent activity" in the menu
+- [x] Audit log (Console; file off by default) — "Recent activity" list removed 2026-12-10
 - [x] Accessibility permission onboarding
 
 **iOS app**
@@ -42,9 +42,9 @@ Record the results in DECISIONS.md.
 - [x] Pairing: QR scanner, key creation, confirmation code
 - [x] Notification with Approve / Deny actions — Approve opens the app (S2 decides if it can sign in the background)
 - [x] Face ID signing of approvals
-- [x] Main screen: paired Macs, Lock / Unlock buttons, connection status
+- [x] Main screen: one Lock or Unlock button per Mac by lock state, connection next to the name; Settings page for the rest
 
-*Built and compiling, but nothing below has been run on devices yet.*
+*Run on devices 2026-12-10: T1–T19 pass (see TESTING.md).*
 
 **Done when:** you lock the Mac, a notification arrives on the iPhone, Face ID → Mac unlocked, and a replayed approval is rejected.
 
@@ -57,7 +57,16 @@ Record the results in DECISIONS.md.
 - [x] Per-Mac settings UI (auto-lock toggle + 30 s / 1 / 5 / 10 min delay, auto-unlock + Face ID window, thresholds) — passphrase left for M4
 - [x] Calibration helper ("stand at your desk", "walk away")
 
-*Built and compiling; the proximity state machine is unit-tested. Nothing has run on devices yet.*
+*Auto-lock passes on devices (T20, after D27). T21–T25 still to run.*
+
+## Device-testing follow-ups (2026-12-10)
+- [x] Simpler phone UI and Settings page; Unlock approves automatically (D25)
+- [x] Face ID reuse window: every time, 15 s, 30 s, 1, 5, 10 min (D25)
+- [x] Mac lock state shown on the phone (D26)
+- [x] Auto-lock with a locked phone (D27)
+- [x] Reachable after long idle: keep-awake + regular-app switch around sleep (D28)
+- [x] Device name sent at pairing; rename in the Mac menu
+- [x] App icons; debug logs removed; Bluetooth/timer performance pass
 
 ## Milestone 3 — Admin prompts
 - [ ] Set up a macOS VM for plugin development (UTM or Virtualization framework)

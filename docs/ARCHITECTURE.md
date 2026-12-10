@@ -22,7 +22,7 @@ macUnlock/
 - **Mac = peripheral** (`CBPeripheralManager`), advertising one custom service UUID.
 - **iPhone = central** (`CBCentralManager`), scanning for that service UUID. iOS allows a central to keep scanning and stay connected in the background when it scans for a specific service UUID and has the `bluetooth-central` background mode.
 - Characteristics:
-  - `request` (Mac → phone, notify): challenges and events.
+  - `request` (Mac → phone, notify): challenges (`unlock`, `dismiss`) and signed lock-state updates (`MacState`, D26).
   - `response` (phone → Mac, write): signed approvals, lock commands, presence reports.
 - Messages are small, versioned, binary-encoded (Codable + a compact encoder) and chunked if they exceed the negotiated MTU.
 - The BLE link itself is not trusted. Security comes from signatures, not from Bluetooth pairing.
@@ -31,7 +31,7 @@ macUnlock/
 
 | Key | Where | Protection | Used for |
 |---|---|---|---|
-| Phone approval key (P-256) | iPhone Secure Enclave | `.privateKeyUsage` + `.biometryCurrentSet` (Face ID needed for every use; invalidated if enrolled faces change) | Signing unlock / admin approvals |
+| Phone approval key (P-256) | iPhone Secure Enclave | `.privateKeyUsage` + `.biometryCurrentSet` (Face ID needed; by default for every use, optionally reused for up to 10 min, D25; invalidated if enrolled faces change) | Signing unlock / admin approvals |
 | Phone presence key (P-256) | iPhone Secure Enclave | `.privateKeyUsage`, accessible only while the phone is unlocked (`WhenUnlockedThisDeviceOnly`) | Signing lock commands, presence reports and auto-unlock (only when the user enabled it) |
 | Mac identity key (P-256) | Mac Secure Enclave | `.privateKeyUsage` | Signing challenges so the phone knows a request really comes from its paired Mac |
 | Mac user password | Mac login Keychain (see D23) | Readable only by the Mac agent | Unlocking the screen |
@@ -74,6 +74,8 @@ Phone signs `{macID, action=lock, nonce, issuedAt}` with the presence key (no Fa
 - The phone reads RSSI of the connection (`readRSSI`) every few seconds while connected and reports a smoothed value to the Mac in signed presence reports.
 - Mac state machine: `away` → `near` → `present`, with hysteresis and minimum durations to avoid flapping.
 - `away` for N seconds, or disconnected for M seconds → auto-lock.
+- A connection counts as the phone once it has signed a message; the Mac remembers that Bluetooth identity, so a locked phone that reconnects still counts as present (D19, D27).
+- The agent keeps the Mac out of idle system sleep by default so Bluetooth stays up (D28); around a real sleep it becomes a regular app so Bluetooth comes back after wake.
 - Approaching while locked → wake display and send an unlock challenge.
 - Auto-unlock (opt-in): Mac accepts a presence-key signature instead of the approval key only if the guardrails in REQUIREMENTS FR2.3 hold. The phone attests "Face ID succeeded at time T" inside the signed message; the phone app enforces the window, the Mac enforces proximity.
 
