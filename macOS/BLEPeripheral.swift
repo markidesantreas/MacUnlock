@@ -43,6 +43,12 @@ import os
         }
     }
 
+    /// Also called when pairing starts, so a new phone can find this Mac while another one is connected.
+    func advertise() {
+        guard let manager, manager.state == .poweredOn, !manager.isAdvertising else { return }
+        manager.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: BLE.serviceUUID)]])
+    }
+
     private func setState(_ s: String) { stateText = s; onStateChange() }
 
     // MARK: CBPeripheralManagerDelegate (queue is .main, so assumeIsolated is safe)
@@ -74,7 +80,7 @@ import os
     func peripheralManager(_ p: CBPeripheralManager, didAdd service: CBService, error: Error?) {
         do {
             if let error { log.error("add service: \(error.localizedDescription, privacy: .public)"); setState("Bluetooth error"); return }
-            p.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: BLE.serviceUUID)]])
+            advertise()
         }
     }
 
@@ -86,6 +92,7 @@ import os
     func peripheralManager(_ p: CBPeripheralManager, central: CBCentral, didSubscribeTo c: CBCharacteristic) {
         do {
             if !subscribed.contains(where: { $0.identifier == central.identifier }) { subscribed.append(central) }
+            p.stopAdvertising()   // the phone is here; advertising resumes when the last one leaves
             subscriberCount = subscribed.count; onStateChange(); onSubscribe()
         }
     }
@@ -95,6 +102,7 @@ import os
             subscribed.removeAll { $0.identifier == central.identifier }
             reassemblers[central.identifier] = nil
             subscriberCount = subscribed.count; onStateChange(); onDisconnect(central.identifier)
+            if subscribed.isEmpty { advertise() }
         }
     }
 

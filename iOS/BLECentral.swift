@@ -10,8 +10,7 @@ import os
     var onChange: () -> Void = {}
     var onRSSI: (Int) -> Void = { _ in }
     private var rssiLoops: Set<UUID> = []
-    private var seen: Set<UUID> = []
-    private var withServices: Set<UUID> = []
+    private var rediscoverDelay: [UUID: Double] = [:]   // backoff while the Mac app isn't running
     private var lastSighting: [UUID: Date] = [:]
     /// Peripherals that have shown our service. Remembered across launches: a standing connect to one of these is how
     /// the phone gets the Mac back (out of range, Bluetooth off, relaunch), since connecting to its advertisement never completes.
@@ -49,9 +48,8 @@ import os
     }
 
     private func scan() {
-        // shortcut: unfiltered scan to debug discovery; restore withServices: [serviceID] (required for background scanning) once pairing works
-        // Duplicates on, so a scan response carrying the service UUID that arrives after the first packet still reaches us.
-        manager.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        // Duplicates on: the two-sighting check below needs repeated reports of the same Mac.
+        manager.scanForPeripherals(withServices: [serviceID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         stateText = connectedCount > 0 ? "Connected" : "Looking for your Mac"
         onChange()
     }
@@ -107,14 +105,7 @@ import os
     func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
         let ids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? [])
             + (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? [])
-        let isNew = seen.insert(p.identifier).inserted
-        if !ids.isEmpty, withServices.insert(p.identifier).inserted {   // log each device once it shows any service UUID
-            let n = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? p.name ?? "-"
-        }
-        guard ids.contains(serviceID) else {
-            if isNew, connectedCount == 0, peripherals.isEmpty { stateText = "Looking for your Mac (\(seen.count) other devices seen)"; onChange() }
-            return
-        }
+        guard ids.contains(serviceID) else { return }
         // Only connect on a live advertisement: the second sighting within 1.5 s, not a cached first report.
         let now = Date(), last = lastSighting[p.identifier]
         lastSighting[p.identifier] = now
@@ -148,7 +139,9 @@ import os
         else if !(p.services ?? []).contains(where: { $0.uuid == serviceID }), knownMacs.contains(p.identifier), p.state == .connected {
             // The agent quit but the system link to the Mac stays up: look again until the agent is back.
             stateText = "Mac app not running"; onChange()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak p, serviceID] in
+            let delay = rediscoverDelay[p.identifier] ?? 3
+            rediscoverDelay[p.identifier] = min(delay * 2, 60)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak p, serviceID] in
                 if let p, p.state == .connected { p.discoverServices([serviceID]) }
             }
         }
@@ -159,6 +152,7 @@ import os
         }
         for s in p.services ?? [] where s.uuid == serviceID {
             knownMacs.insert(p.identifier)
+            rediscoverDelay[p.identifier] = nil
             p.discoverCharacteristics([CBUUID(string: BLE.requestUUID), CBUUID(string: BLE.responseUUID)], for: s)
         }
     }
@@ -179,15 +173,21 @@ import os
         if responseChars[p.identifier] == nil, error == nil { stateText = "Mac characteristics missing (\(s.characteristics?.count ?? 0) found)"; onChange() }
         if responseChars[p.identifier] != nil {
             stateText = "Connected"; onChange()
+            manager.stopScan()
             if rssiLoops.insert(p.identifier).inserted { p.readRSSI() }
         }
     }
 
-    /// Signal strength is read every ~3 s while connected and the app is running (iOS suspends timers in the background).
+    /// Signal strength is read every ~3 s while the Mac app is reachable and this app is running (iOS suspends timers
+    /// in the background). Stops when the Mac's service goes away; characteristic discovery starts it again.
     func peripheral(_ p: CBPeripheral, didReadRSSI rssi: NSNumber, error: Error?) {
+        guard responseChars[p.identifier] != nil else { rssiLoops.remove(p.identifier); return }
         if error == nil, rssi.intValue < 0 { onRSSI(rssi.intValue) }   // 127 means "unavailable"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak p] in
-            if let p, p.state == .connected { p.readRSSI() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak p] in
+            guard let self, let p, p.state == .connected, self.responseChars[p.identifier] != nil else {
+                if let p { self?.rssiLoops.remove(p.identifier) }; return
+            }
+            p.readRSSI()
         }
     }
 

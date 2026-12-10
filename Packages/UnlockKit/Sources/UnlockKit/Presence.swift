@@ -72,7 +72,7 @@ public struct ProximityConfig: Sendable, Equatable {
 /// - `connected`: the phone has an authenticated Bluetooth link.
 /// - `rssi`: latest fresh signed reading, or nil when none (e.g. the phone is locked and cannot sign).
 ///   A connected phone without readings counts as near: it can only stay linked by being in range.
-public struct ProximityTracker: Sendable {
+public struct ProximityTracker: Sendable, Equatable {
     public private(set) var state = Proximity.unknown
     public private(set) var awaySince: Date?
     private var armed = false   // seen near since the last auto-lock, so a manual unlock while away isn't undone

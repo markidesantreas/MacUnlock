@@ -119,11 +119,14 @@ struct AuditEntry: Codable, Identifiable {
 
 /// Append-only log of unlocks, locks and failures. Never put secrets in `text`.
 @MainActor @Observable final class AuditLog {
+    /// Off for now: entries still go to the system log (Console, category "audit"). Set to true to write audit.jsonl again.
+    static let writesFile = false
     private let logger = Logger(subsystem: "com.macunlock", category: "audit")
     private let url = Support.dir.appendingPathComponent("audit.jsonl")
 
     func record(_ text: String) {
         logger.info("\(text, privacy: .public)")
+        guard Self.writesFile else { return }
         let entry = AuditEntry(text: text)
         guard var line = try? JSONEncoder().encode(entry) else { return }
         line.append(0x0A)

@@ -1,7 +1,7 @@
 # Device testing
 
 Run the scenarios in order; each depends on the ones before it. Record Pass / Fail and any error text in the Result column.
-Where to look when something fails: the status and error text on the phone, the status in the Mac menu, and the Mac audit log (`~/Library/Application Support/MacUnlock/audit.jsonl`).
+Where to look when something fails: the status and error text on the phone, the status in the Mac menu, and the Mac audit entries in Console (subsystem `com.macunlock`, category `audit`; the audit.jsonl file is off, see `AuditLog.writesFile`).
 
 ## Before you start
 - Mac agent built and run from Xcode (signed with your team), menu shows **Advertising**, no "Grant Accessibility" button.
@@ -48,7 +48,7 @@ Where to look when something fails: the status and error text on the phone, the 
 | I2 | Pairing deadlock: phone waited for code confirmation before the Mac could show it | Fixed (phone sends request right after scan) |
 | I3 | Phone can't connect to the Mac's advertised MacUnlock address; connect never completes | Worked around: phone uses the link iOS already holds to the Mac (Continuity). Needs a DECISIONS entry |
 | I4 | Reconnect: system-link lookup only runs at app launch; a dropped link falls back to scanning, which doesn't work on this Mac | Open: re-check system links on disconnect / periodically, pending connect to the known Mac |
-| I5 | Debug shortcuts in code: unfiltered scan, 2-sighting gate; on-screen debug logs removed 2026-12-10 | Open: remove/restore after T15–T19 pass |
+| I5 | Debug shortcuts in code: 2-sighting gate. Scan filtered to our service again and on-screen debug logs removed 2026-12-10 | Open: remove/restore after T15–T19 pass |
 | I6 | Accessibility lost after rebuilds: Mac app was ad-hoc signed, and unsigned CLI builds overwrote Xcode's app | Fixed in code (team signing, separate CLI build folder); verify with T1 |
 | I7 | `noAccessibility` counted as an attack and triggered the 5-failure lockout | Fixed (local failures recorded, not counted) |
 | I8 | "digestMismatch" when approving an old card after a newer challenge replaced it | Open, minor: phone should drop a card once its challenge is superseded or expired |

@@ -95,6 +95,7 @@ struct PairingSession {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.evaluate() }
         }
+        timer?.tolerance = 0.5   // lets macOS batch the wake-ups
     }
 
     private func freshRSSI(_ id: UUID) -> Double? {
@@ -110,12 +111,13 @@ struct PairingSession {
             var t = trackers[d.id] ?? ProximityTracker()
             if t.update(connected: authedCentrals.values.contains(d.id), rssi: freshRSSI(d.id), config: cfg, now: now) { approached = true }
             if t.state == .away { holdAutoUnlock = false }
-            trackers[d.id] = t
+            if trackers[d.id] != t { trackers[d.id] = t }   // only real changes, so the menu isn't redrawn every tick
         }
         let all = devices.compactMap { trackers[$0.id] }
         if approached { phoneApproached() }
-        if settings.autoLockEnabled, !all.isEmpty, all.count == devices.count, !LockMonitor.isLocked,
-           all.allSatisfy({ $0.shouldLock(config: cfg, now: now) }) {
+        // Cheap checks first: isLocked is a call to the window server.
+        if settings.autoLockEnabled, !all.isEmpty, all.count == devices.count,
+           all.allSatisfy({ $0.shouldLock(config: cfg, now: now) }), !LockMonitor.isLocked {
             audit.record("Auto-lock: phone away for \(settings.lockDelay.label)")
             ScreenController.lock()
             for d in devices { trackers[d.id]?.didLock() }
@@ -331,6 +333,7 @@ struct PairingSession {
         guard let identity else { return }
         let qr = PairingQR(macID: identity.id, macName: identity.name,
                            macKey: identity.key.publicKey.rawRepresentation, token: randomNonce())
+        ble.advertise()
         pairing = PairingSession(qr: qr)   // shortcut: token has no timer, it ends on confirm/cancel; add expiry before sharing
     }
 
@@ -384,9 +387,7 @@ struct PairingSession {
 
 private extension Envelope {
     /// UNVERIFIED expiry hint, used only to drop our own old challenges from `pending`.
-    var expiryHint: Date? {
-        struct H: Decodable { var expiresAt: Date }
-        let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970
-        return (try? d.decode(H.self, from: payload))?.expiresAt
-    }
+    private struct H: Decodable { var expiresAt: Date }
+    private static let decoder: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970; return d }()
+    var expiryHint: Date? { (try? Self.decoder.decode(H.self, from: payload))?.expiresAt }
 }
