@@ -95,3 +95,6 @@ Fixes the D19 limitation: a phone that reconnected while locked (after a Mac app
 
 ## D28 — The Mac agent keeps the Mac out of idle sleep by default (2026-12-10)
 After long inactivity macOS put the Mac into system sleep (power log: "Entering Sleep state", system sleep after 1 min), which stops the agent and Bluetooth; the phone could not unlock until someone touched the Mac. Third-party Bluetooth peripherals can't wake a sleeping Mac, so the agent holds a `PreventUserIdleSystemSleep` power assertion. The display still sleeps and the screen still locks; closing a laptop lid still sleeps it. A menu toggle ("Keep this Mac reachable while idle", on by default) turns it off for people who prefer saving power.
+
+## D29 — Milestones 3 and 4 are skipped for now (2026-12-10)
+Admin prompts (M3: authorization plugin, PAM) and remote lock/unlock (M4: relay, passphrase) are on hold. Focus stays on finishing and polishing M1–M2 on devices. Their tasks stay in ROADMAP.md, unticked, to pick up later.

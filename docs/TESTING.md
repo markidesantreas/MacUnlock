@@ -32,22 +32,22 @@ Where to look when something fails: the status and error text on the phone, the 
 | T18 | Out of range and back (S4) | Walk away until disconnected, return | Reconnects within 5 s without reopening the app | Pass|
 | T19 | Bluetooth off/on | Toggle Bluetooth on phone, then on Mac | Reconnects both times | Pass|
 | T20 | Auto-lock 30 s | Enable auto-lock, delay 30 s; phone locked, app closed; walk away or turn phone Bluetooth off | Mac locks ~30 s after the link drops (up to ~20 s more to notice) | Pass (2026-12-10, after D27)|
-| T21 | Auto-lock delays | Repeat T20 with 1 min (and spot-check 5 / 10 min) | Lock follows the chosen delay | |
-| T22 | Auto-lock off | Disable auto-lock, walk away | Mac never locks on its own | |
-| T23 | Come back after auto-lock | After T20, walk back | Wake + unlock request on phone (no silent unlock unless auto-unlock is on) | |
-| T24 | Auto-unlock (optional) | Enable auto-unlock, Face ID within window, walk away/back | Unlocks on approach only within the Face ID window; not after phone-initiated lock | |
+| T21 | Auto-lock delays | Repeat T20 with 1 min (and spot-check 5 / 10 min) | Lock follows the chosen delay | Pass|
+| T22 | Auto-lock off | Disable auto-lock, walk away | Mac never locks on its own | Pass|
+| T23 | Come back after auto-lock | After T20, walk back | Wake + unlock request on phone (no silent unlock unless auto-unlock is on) | Pass|
+| T24 | Auto-unlock (optional) | Enable auto-unlock, Face ID within window, walk away/back | Unlocks on approach only within the Face ID window; not after phone-initiated lock | Pass|
 | T25 | Calibration | Run Calibrate, follow steps | Thresholds update and T20 still works | |
 | T26 | Lockout | (Needs a test build) 5 rejected messages | Challenges disabled until manual login; re-enabled after it | |
 | T27 | Launch at login | Enable, log out and in | Agent running, Advertising | |
-| T28 | Lock state on phone (D26) | Open app with Mac unlocked, then lock the Mac, then unlock it | Row shows "Connected · Unlocked" + **Lock**; switches to "Locked" + **Unlock** within a few s, and back | |
-| T29 | Face ID reuse (D25) | Settings → Ask for Face ID again: After 1 min; Unlock twice within a minute | First asks Face ID, second unlocks without a prompt; "Every time" asks both times | |
-| T30 | Error clears | Cancel Face ID (error shows under "Error Log"), then unlock successfully | Error Log disappears on the next attempt | |
-| T31 | Pairing name | Pair an iPad with the new app | Mac form shows **Device name** (prefilled "iPad") above **Mac login password**; Pair disabled until both filled | |
-| T32 | Rename device | Mac menu → click the device name, type a new one | Name saved; survives agent restart | |
+| T28 | Lock state on phone (D26) | Open app with Mac unlocked, then lock the Mac, then unlock it | Row shows "Connected · Unlocked" + **Lock**; switches to "Locked" + **Unlock** within a few s, and back | Pass|
+| T29 | Face ID reuse (D25) | Settings → Ask for Face ID again: After 1 min; Unlock twice within a minute | First asks Face ID, second unlocks without a prompt; "Every time" asks both times | Pass|
+| T30 | Error clears | Cancel Face ID (error shows under "Error Log"), then unlock successfully | Error Log disappears on the next attempt | Pass|
+| T31 | Pairing name | Pair an iPad with the new app | Mac form shows **Device name** (prefilled "iPad") above **Mac login password**; Pair disabled until both filled | Pass|
+| T32 | Rename device | Mac menu → click the device name, type a new one | Name saved; survives agent restart | Pass|
 | T33 | Long idle (D28) | Keep-awake on; leave the Mac idle 30+ min, tap **Unlock** | Mac unlocks without touching it | Pass (2026-12-10)|
 | T34 | Full sleep wake-up | Keep-awake off, Apple menu → Sleep, wake with a key, tap **Unlock** | Phone reconnects and unlocks (regular-app switch around sleep) | Pass (2026-12-10)|
-| T35 | Settings page | Gear icon on the phone | Face ID time, Verify Face ID, Macs (swipe to remove, Pair a Mac), Connection | |
-| T36 | Menu text | Open Mac menu with auto-unlock on; run Calibrate | All text wraps, nothing truncated | |
+| T35 | Settings page | Gear icon on the phone | Face ID time, Verify Face ID, Macs (swipe to remove, Pair a Mac), Connection | Pass|
+| T36 | Menu text | Open Mac menu with auto-unlock on; run Calibrate | All text wraps, nothing truncated | Pass|
 
 ## Issue list
 

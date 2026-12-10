@@ -68,7 +68,7 @@ Record the results in DECISIONS.md.
 - [x] Device name sent at pairing; rename in the Mac menu
 - [x] App icons; debug logs removed; Bluetooth/timer performance pass
 
-## Milestone 3 — Admin prompts
+## Milestone 3 — Admin prompts (skipped for now, D29)
 - [ ] Set up a macOS VM for plugin development (UTM or Virtualization framework)
 - [ ] Minimal authorization plugin that logs and passes through
 - [ ] Phone-approval mechanism for admin rights, with password fallback
@@ -76,7 +76,7 @@ Record the results in DECISIONS.md.
 - [ ] Decide whether to move lock-screen unlock to the plugin
 - [ ] (Stretch) PAM module for `sudo`
 
-## Milestone 4 — Remote lock/unlock
+## Milestone 4 — Remote lock/unlock (skipped for now, D29)
 - [ ] Choose a relay (CloudKit / APNs / self-hosted) — may require a paid developer account
 - [ ] Passphrase factor end to end
 - [ ] Remote unlock off by default, per-Mac toggle
