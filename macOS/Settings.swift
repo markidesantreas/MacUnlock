@@ -33,6 +33,8 @@ enum FaceIDWindow: Int, CaseIterable, Identifiable {
     var lockDelay: LockDelay { didSet { d.set(lockDelay.rawValue, forKey: "lockDelay"); onChange() } }
     var autoUnlockEnabled: Bool { didSet { d.set(autoUnlockEnabled, forKey: "autoUnlockEnabled"); onChange() } }
     var faceIDWindow: FaceIDWindow { didSet { d.set(faceIDWindow.rawValue, forKey: "faceIDWindow"); onChange() } }
+    /// Stops idle system sleep so Bluetooth keeps running and the phone can reach the Mac (D28). The display still sleeps and locks.
+    var keepAwake: Bool { didSet { d.set(keepAwake, forKey: "keepAwake"); onChange() } }
     var nearThreshold: Double { didSet { d.set(nearThreshold, forKey: "nearThreshold"); onChange() } }
     var awayThreshold: Double { didSet { d.set(awayThreshold, forKey: "awayThreshold"); onChange() } }
 
@@ -41,6 +43,7 @@ enum FaceIDWindow: Int, CaseIterable, Identifiable {
         lockDelay = LockDelay(rawValue: d.integer(forKey: "lockDelay")) ?? .m1
         autoUnlockEnabled = d.bool(forKey: "autoUnlockEnabled") && d.bool(forKey: "autoLockEnabled")
         faceIDWindow = FaceIDWindow(rawValue: d.integer(forKey: "faceIDWindow")) ?? .h1
+        keepAwake = d.object(forKey: "keepAwake") as? Bool ?? true
         nearThreshold = d.object(forKey: "nearThreshold") as? Double ?? Self.defaultNear
         awayThreshold = d.object(forKey: "awayThreshold") as? Double ?? Self.defaultAway
     }

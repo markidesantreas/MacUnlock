@@ -4,48 +4,94 @@ import UnlockKit
 
 struct ContentView: View {
     let model: PhoneModel
-    @State private var showScanner = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Text(model.status)
-                    if let r = model.rssi { LabeledContent("Signal to Mac", value: "\(r) dBm") }
-                    LabeledContent("Face ID for auto-unlock") {
-                        if let t = model.faceIDAt { Text(t, style: .relative).foregroundStyle(.secondary) + Text(" ago").foregroundStyle(.secondary) }
-                        else { Text("never").foregroundStyle(.secondary) }
-                    }
-                    Button("Verify with Face ID now") { Task { await model.verifyFaceID() } }
+                if model.macs.isEmpty { Text("No Macs paired yet. Pair one in Settings.").foregroundStyle(.secondary) }
+                ForEach(model.macs) { mac in
+                    Section { MacRow(model: model, mac: mac) }
                 }
-                if let p = model.pending {
-                    Section("Unlock request") {
-                        Text("Unlock \(p.mac.name)?")
-                        HStack {
-                            Button("Approve with Face ID") { Task { await model.approve() } }.buttonStyle(.borderedProminent)
-                            Button("Deny", role: .cancel) { model.deny() }.buttonStyle(.bordered)
-                        }
-                    }
-                }
-                Section("Your Macs") {
-                    if model.macs.isEmpty { Text("No Macs paired yet.").foregroundStyle(.secondary) }
-                    ForEach(model.macs) { mac in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(mac.name).font(.headline)
-                            HStack {
-                                Button("Lock") { model.lock(mac) }.buttonStyle(.bordered)
-                                Button("Unlock") { model.requestUnlock(mac) }.buttonStyle(.bordered)
-                            }
-                        }
-                        .swipeActions { Button("Remove", role: .destructive) { model.remove(mac) } }
-                    }
-                }
-                if let e = model.error { Section { Text(e).foregroundStyle(.red) } }
+                if let e = model.error { Section("Error Log") { Text(e).foregroundStyle(.red) } }
             }
             .navigationTitle("MacUnlock")
-            .toolbar { Button("Pair a Mac", systemImage: "qrcode.viewfinder") { showScanner = true } }
-            .sheet(isPresented: $showScanner, onDismiss: { model.endPairing() }) { PairingSheet(model: model) }
+            .toolbar { NavigationLink { SettingsView(model: model) } label: { Label("Settings", systemImage: "gearshape") } }
         }
+    }
+}
+
+struct MacRow: View {
+    let model: PhoneModel
+    let mac: PairedMac
+
+    var body: some View {
+        let requested = model.pending?.mac.id == mac.id   // the Mac asked for approval: Unlock approves it
+        let locked = requested ? true : model.macStates[mac.id]?.locked   // nil: state not known yet, so offer both
+        VStack(spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "laptopcomputer").font(.title).foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mac.name).font(.headline)
+                    HStack(spacing: 6) {
+                        Circle().fill(model.connected ? .green : .secondary).frame(width: 8, height: 8)
+                        Text(requested ? "Unlock requested" : statusText(locked)).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+            }
+            HStack(spacing: 12) {
+                if locked != false {
+                    Button { if requested { Task { await model.approve() } } else { model.requestUnlock(mac) } } label: {
+                        Label("Unlock", systemImage: "lock.open.fill").frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent)
+                }
+                if locked != true {
+                    Button { model.lock(mac) } label: {
+                        Label("Lock", systemImage: "lock.fill").frame(maxWidth: .infinity)
+                    }.buttonStyle(.bordered)
+                }
+            }
+            .labelStyle(.titleAndIcon).controlSize(.large).buttonBorderShape(.capsule)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func statusText(_ locked: Bool?) -> String {
+        guard model.connected else { return model.status }
+        switch locked { case true?: return "Connected · Locked"; case false?: return "Connected · Unlocked"; case nil: return "Connected" }
+    }
+}
+
+struct SettingsView: View {
+    @Bindable var model: PhoneModel
+    @State private var showScanner = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Ask for Face ID again", selection: $model.faceIDReuse) {
+                    Text("Every time").tag(0); Text("After 15 s").tag(15); Text("After 30 s").tag(30); Text("After 1 min").tag(60); Text("After 5 min").tag(300); Text("After 10 min").tag(600)
+                }
+            } footer: { Text("Within this time after a Face ID, unlocks are approved without asking again.") }
+            Section {
+                LabeledContent("Last Face ID") {
+                    if let t = model.faceIDAt { Text(t, style: .relative) + Text(" ago") } else { Text("never") }
+                }
+                Button("Verify with Face ID now") { Task { await model.verifyFaceID() } }
+            } header: { Text("Auto-unlock") } footer: { Text("Your Mac can auto-unlock only if Face ID passed recently. Turn it on in the Mac's menu.") }
+            Section("Your Macs") {
+                ForEach(model.macs) { Text($0.name) }
+                    .onDelete { $0.map { model.macs[$0] }.forEach(model.remove) }
+                Button("Pair a Mac", systemImage: "qrcode.viewfinder") { showScanner = true }
+            }
+            Section("Connection") {
+                Text(model.status)
+                if let r = model.rssi { LabeledContent("Signal to Mac", value: "\(r) dBm") }
+            }
+            if let e = model.error { Section("Error Log") { Text(e).foregroundStyle(.red) } }
+        }
+        .navigationTitle("Settings")
+        .sheet(isPresented: $showScanner, onDismiss: { model.endPairing() }) { PairingSheet(model: model) }
     }
 }
 

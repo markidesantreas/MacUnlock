@@ -66,4 +66,14 @@ public enum Verify {
         try replay.accept(nonce: r.nonce, issuedAt: r.issuedAt, expiresAt: r.expiresAt, now: now)
         return r
     }
+
+    /// Phone side: a lock-state update from a paired Mac. No nonce: the caller keeps the newest `issuedAt`
+    /// per Mac and drops older ones, so a replay can't roll the shown state back.
+    public static func macState(_ env: Envelope, macKey: P256.Signing.PublicKey, macID: UUID,
+                                deviceID: UUID, now: Date = Date()) throws -> MacState {
+        let m = try env.open(MacState.self, signedBy: macKey)
+        guard m.macID == macID, m.deviceID == deviceID else { throw UnlockError.unexpectedParty }
+        guard now < m.expiresAt else { throw UnlockError.expired }
+        return m
+    }
 }

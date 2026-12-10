@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import UnlockKit
 import os
+import IOKit.pwr_mgt
 
 /// What the pairing window shows.
 struct PairingSession {
@@ -38,10 +39,16 @@ struct PairingSession {
     private var readings: [UUID: Reading] = [:]            // device -> latest verified report
     private var trackers: [UUID: ProximityTracker] = [:]
     private var authedCentrals: [UUID: UUID] = [:]         // Bluetooth connection -> device, set only by a valid signed message
+    /// Bluetooth identities that once sent a valid signed message, so a phone that reconnects while locked still counts (D27).
+    private var knownCentrals: [UUID: UUID] = (UserDefaults.standard.dictionary(forKey: "knownCentrals") as? [String: String] ?? [:])
+        .reduce(into: [:]) { if let c = UUID(uuidString: $1.key), let d = UUID(uuidString: $1.value) { $0[c] = d } } {
+        didSet { UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: knownCentrals.map { ($0.key.uuidString, $0.value.uuidString) }), forKey: "knownCentrals") }
+    }
     private var currentCentral: UUID?
     private var timer: Timer?
     private var autoUnlockArmedUntil = Date.distantPast
     private var holdAutoUnlock = false                     // phone-initiated lock: no auto-unlock until the phone leaves and returns
+    private var stateSentAt: [UUID: Date] = [:]
     private var calSamples: [Double] = []
     private var collecting = false
     private(set) var calibration: Calibration?
@@ -56,9 +63,10 @@ struct PairingSession {
         monitor.onUnlocked = { [weak self] in self?.screenUnlocked() }
         ble.onMessage = { [weak self] data, central in self?.currentCentral = central; self?.receive(data); self?.currentCentral = nil }
         ble.onDisconnect = { [weak self] central in self?.authedCentrals[central] = nil; self?.evaluate() }
-        settings.onChange = { [weak self] in self?.updateTimer(); self?.evaluate() }
+        settings.onChange = { [weak self] in self?.updateTimer(); self?.updateKeepAwake(); self?.evaluate() }
+        updateKeepAwake()
         updateTimer()
-        ble.onSubscribe = { [weak self] in self?.issueChallengesIfLocked() }
+        ble.onSubscribe = { [weak self] central in self?.subscribed(central) }
         ble.onStateChange = { [weak self] in self?.refreshStatus() }
         ble.start()
         refreshStatus()
@@ -71,7 +79,18 @@ struct PairingSession {
 
     // MARK: Lock events
 
-    private func screenLocked() { audit.record("Screen locked"); if !holdAutoUnlock { issueChallengesIfLocked() } }
+    private func screenLocked() { audit.record("Screen locked"); sendState(); if !holdAutoUnlock { issueChallengesIfLocked() } }
+
+    /// Tells each authenticated phone whether the screen is locked (display only, see MacState).
+    private func sendState(to only: UUID? = nil) {
+        guard let identity else { return }
+        let locked = LockMonitor.isLocked
+        for d in only.map({ [$0] }) ?? Array(Set(authedCentrals.values)) {
+            stateSentAt[d] = Date()
+            if let env = try? Envelope.seal(MacState.make(macID: identity.id, deviceID: d, locked: locked), signer: identity.key),
+               let data = try? env.encoded() { ble.send(data) }
+        }
+    }
 
     private func screenUnlocked() {
         // Unlocked some other way (typed password): tell phones holding a live request to drop it.
@@ -84,10 +103,23 @@ struct PairingSession {
             }
         }
         pending.removeAll()
+        sendState()
         if lockedOut { lockedOut = false; failures.removeAll(); audit.record("Manual login: challenges re-enabled"); refreshStatus() }
     }
 
     // MARK: Proximity
+
+    private var awakeAssertion: IOPMAssertionID = 0
+
+    /// While the Mac sleeps the agent and Bluetooth stop, so the phone can't reach it until someone touches the Mac.
+    private func updateKeepAwake() {
+        if settings.keepAwake, awakeAssertion == 0 {
+            IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                        "MacUnlock: stay reachable by your phone" as CFString, &awakeAssertion)
+        } else if !settings.keepAwake, awakeAssertion != 0 {
+            IOPMAssertionRelease(awakeAssertion); awakeAssertion = 0
+        }
+    }
 
     private func updateTimer() {
         timer?.invalidate(); timer = nil
@@ -245,7 +277,7 @@ struct PairingSession {
             case .lockCommand: try handleLock(env)
             case .unlockRequest: try handleUnlockRequest(env)
             case .presenceReport: try handlePresence(env)
-            case .challenge, .pairingResponse: throw UnlockError.wrongMessageType
+            case .challenge, .pairingResponse, .macState: throw UnlockError.wrongMessageType
             }
         } catch { fail("Rejected message: \(error)") }
     }
@@ -302,6 +334,8 @@ struct PairingSession {
                                     phonePresenceKey: try key(dev.presenceKey), guard: &replay)
         markAuthed(dev)
         readings[dev.id] = Reading(rssi: Double(r.rssi), faceIDAt: r.faceIDAt, at: Date())
+        // A relaunched phone app forgets the state while the link stays up; refresh it now and then.
+        if Date().timeIntervalSince(stateSentAt[dev.id] ?? .distantPast) > 20 { sendState(to: dev.id) }
         if collecting { calSamples.append(Double(r.rssi)) }
         evaluate()
         tryAutoUnlock()
@@ -309,7 +343,10 @@ struct PairingSession {
 
     /// A Bluetooth connection counts as "the phone" only after it has sent a valid signed message.
     private func markAuthed(_ dev: PairedDevice) {
-        if let c = currentCentral { authedCentrals[c] = dev.id }
+        guard let c = currentCentral, authedCentrals[c] == nil else { return }
+        authedCentrals[c] = dev.id
+        if knownCentrals[c] != dev.id { knownCentrals[c] = dev.id }
+        sendState(to: dev.id)   // first signed message on this connection: tell the phone the current state
     }
 
     /// After 5 failures in 5 minutes, stop issuing challenges until the next manual login.
@@ -377,8 +414,25 @@ struct PairingSession {
         ble.send(data)
     }
 
+    /// A phone subscribed. If this Bluetooth identity proved itself before, count it as that phone straight away.
+    private func subscribed(_ central: UUID) {
+        if authedCentrals[central] == nil, let d = knownCentrals[central], devices.contains(where: { $0.id == d }) {
+            authedCentrals[central] = d
+            sendState(to: d)
+            evaluate()
+        }
+        issueChallengesIfLocked()
+    }
+
+    func rename(_ device: PairedDevice, to name: String) {
+        guard let i = devices.firstIndex(where: { $0.id == device.id }) else { return }
+        devices[i].name = name
+        try? store.save(devices)
+    }
+
     func remove(_ device: PairedDevice) {
         devices.removeAll { $0.id == device.id }
+        knownCentrals = knownCentrals.filter { $0.value != device.id }
         trackers[device.id] = nil; readings[device.id] = nil
         try? store.save(devices)
         audit.record("Removed \(device.name)")

@@ -8,7 +8,7 @@ import os
 @MainActor final class BLEPeripheral: NSObject, @preconcurrency CBPeripheralManagerDelegate {
     var onMessage: (Data, UUID) -> Void = { _, _ in }   // message, sending central's connection ID
     var onDisconnect: (UUID) -> Void = { _ in }
-    var onSubscribe: () -> Void = {}
+    var onSubscribe: (UUID) -> Void = { _ in }   // central connection ID
     private(set) var stateText = "Starting"
     private(set) var subscriberCount = 0
 
@@ -93,7 +93,7 @@ import os
         do {
             if !subscribed.contains(where: { $0.identifier == central.identifier }) { subscribed.append(central) }
             p.stopAdvertising()   // the phone is here; advertising resumes when the last one leaves
-            subscriberCount = subscribed.count; onStateChange(); onSubscribe()
+            subscriberCount = subscribed.count; onStateChange(); onSubscribe(central.identifier)
         }
     }
 

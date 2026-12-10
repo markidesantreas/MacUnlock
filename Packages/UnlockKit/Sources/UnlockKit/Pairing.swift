@@ -4,11 +4,12 @@ import CryptoKit
 public enum Pairing {
     /// Phone side: build the request. Envelope is signed by the approval key, presence key signs the proof.
     public static func makeRequest(macID: UUID, deviceID: UUID, token: Data, approval: some MessageSigner,
-                                   presence: some MessageSigner) throws -> Envelope {
+                                   presence: some MessageSigner, deviceName: String? = nil) throws -> Envelope {
         let ak = approval.publicKey.rawRepresentation
         let proof = try presence.sign(PairingRequest.proofInput(macID: macID, deviceID: deviceID, token: token, approvalKey: ak))
         return try Envelope.seal(PairingRequest(macID: macID, deviceID: deviceID, pairingToken: token, approvalKey: ak,
-                                                presenceKey: presence.publicKey.rawRepresentation, presenceProof: proof),
+                                                presenceKey: presence.publicKey.rawRepresentation, presenceProof: proof,
+                                                deviceName: deviceName),
                                  signer: approval)
     }
 

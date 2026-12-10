@@ -18,6 +18,14 @@ import os
             MainActor.assumeIsolated { self?.onUnlocked() }
         }
         let wc = NSWorkspace.shared.notificationCenter
+        // Borrowed from BLEUnlock: a menu-bar (accessory) app may not get Bluetooth back reliably after system sleep,
+        // so become a regular app while asleep (Dock icon, screen is off anyway) and go back a second after waking.
+        wc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { _ = NSApp.setActivationPolicy(.regular) }
+        }
+        wc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = NSApp.setActivationPolicy(.accessory) }
+        }
         for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
             wc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.onWake() }

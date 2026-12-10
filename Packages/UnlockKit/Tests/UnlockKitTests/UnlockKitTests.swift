@@ -257,3 +257,20 @@ private let cfg = ProximityConfig(near: -65, away: -80, lockDelay: 60)
     t.update(connected: false, rssi: nil, config: cfg, now: t0.addingTimeInterval(700))
     #expect(t.shouldLock(config: cfg, now: t0.addingTimeInterval(761)))
 }
+
+@Test func macStateVerifiedOnlyFromPairedMacForThisPhone() throws {
+    let f = Fixture()
+    let env = try Envelope.seal(MacState.make(macID: f.macID, deviceID: f.deviceID, locked: true, now: f.now), signer: f.macKey)
+    #expect(try Verify.macState(env, macKey: f.macKey.publicKey, macID: f.macID, deviceID: f.deviceID, now: f.now).locked)
+    #expect(throws: UnlockError.badSignature) { try Verify.macState(env, macKey: f.approvalKey.publicKey, macID: f.macID, deviceID: f.deviceID, now: f.now) }
+    #expect(throws: UnlockError.unexpectedParty) { try Verify.macState(env, macKey: f.macKey.publicKey, macID: f.macID, deviceID: UUID(), now: f.now) }
+    #expect(throws: UnlockError.expired) { try Verify.macState(env, macKey: f.macKey.publicKey, macID: f.macID, deviceID: f.deviceID, now: f.now.addingTimeInterval(31)) }
+}
+
+@Test func pairingRequestCarriesDeviceNameAndOldRequestsStillDecode() throws {
+    let a = P256.Signing.PrivateKey(), p = P256.Signing.PrivateKey(), macID = UUID(), token = Data(repeating: 7, count: 16)
+    let env = try Pairing.makeRequest(macID: macID, deviceID: UUID(), token: token, approval: a, presence: p, deviceName: "iPad")
+    #expect(try Pairing.verifyRequest(env, macID: macID, token: token).deviceName == "iPad")
+    let old = try Pairing.makeRequest(macID: macID, deviceID: UUID(), token: token, approval: a, presence: p)
+    #expect(try Pairing.verifyRequest(old, macID: macID, token: token).deviceName == nil)
+}

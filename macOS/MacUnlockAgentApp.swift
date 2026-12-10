@@ -43,7 +43,10 @@ struct MenuView: View {
             Text("Paired devices").font(.subheadline).foregroundStyle(.secondary)
             if agent.devices.isEmpty { Text("None yet").font(.caption) }
             ForEach(agent.devices) { d in
-                HStack { Text(d.name); Spacer(); Button("Remove") { agent.remove(d) }.buttonStyle(.link) }
+                HStack {
+                    TextField("Name", text: Binding(get: { d.name }, set: { agent.rename(d, to: $0) })).textFieldStyle(.plain)
+                    Spacer(); Button("Remove") { agent.remove(d) }.buttonStyle(.link)
+                }
             }
             Button("Pair new device…") { openWindow(id: "pair"); NSApp.activate(ignoringOtherApps: true); agent.startPairing() }
             Divider()
@@ -51,6 +54,7 @@ struct MenuView: View {
                 .onChange(of: launchAtLogin) { _, on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
+        .fixedSize(horizontal: false, vertical: true)   // let long text wrap instead of truncating in the menu window
         .padding().frame(width: 340)
     }
 }
@@ -58,28 +62,33 @@ struct MenuView: View {
 struct PairingView: View {
     let agent: Agent
     @State private var password = ""
-    @State private var deviceName = "iPhone"
+    @State private var deviceName = ""
 
     var body: some View {
         VStack(spacing: 14) {
             if let p = agent.pairing {
                 switch p.stage {
                 case .waitingForPhone:
-                    Text("Scan with the MacUnlock app on your iPhone").font(.headline)
+                    Text("Scan with the MacUnlock app on your iPhone or iPad").font(.headline)
                     if let img = QRImage.make((try? p.qr.encoded()) ?? "") { Image(nsImage: img).interpolation(.none).resizable().frame(width: 240, height: 240) }
                 case .confirmCode:
                     Text("Does your phone show this code?").font(.headline)
                     Text(p.code ?? "").font(.system(size: 44, design: .monospaced).bold())
                     HStack { Button("No, cancel") { agent.cancelPairing() }; Button("Yes, it matches") { agent.codeMatches() }.keyboardShortcut(.defaultAction) }
                 case .password:
-                    Text("Enter this Mac's login password").font(.headline)
-                    Text("It is stored only in this Mac's Keychain and never leaves it.").font(.caption).foregroundStyle(.secondary)
-                    SecureField("Password", text: $password).frame(width: 240)
-                    TextField("Name for this device", text: $deviceName).frame(width: 240)
+                    Text("Finish pairing").font(.headline)
+                    Form {
+                        TextField("Device name", text: $deviceName, prompt: Text("e.g. iPad"))
+                        SecureField("Mac login password", text: $password)
+                    }
+                    .frame(width: 290)
+                    .onAppear { deviceName = p.request?.deviceName ?? "" }   // the name the connecting device sent
+                    Text("The password is stored only in this Mac's Keychain and never leaves it.").font(.caption).foregroundStyle(.secondary)
                     if let e = p.error { Text(e).foregroundStyle(.red).font(.caption) }
                     HStack {
                         Button("Cancel") { agent.cancelPairing() }
                         Button("Pair") { agent.submitPassword(password, deviceName: deviceName); password = "" }.keyboardShortcut(.defaultAction)
+                            .disabled(deviceName.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
                     }
                 }
             } else {
@@ -87,7 +96,8 @@ struct PairingView: View {
                 Button("Pair another device") { agent.startPairing() }
             }
         }
-        .padding(24).frame(minWidth: 340, minHeight: 320)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(24).frame(width: 340).frame(minHeight: 320)
         .onDisappear { agent.cancelPairing() }
     }
 }
@@ -109,6 +119,9 @@ struct SettingsSection: View {
     var body: some View {
         @Bindable var s = agent.settings
         VStack(alignment: .leading, spacing: 6) {
+            Toggle("Keep this Mac reachable while idle", isOn: $s.keepAwake)
+            Text("Stops the Mac from sleeping so your phone can unlock it at any time. The screen still turns off and locks. Uses more power.")
+                .font(.caption).foregroundStyle(.secondary)
             Toggle("Auto-lock when my phone leaves", isOn: $s.autoLockEnabled)
             if s.autoLockEnabled {
                 Picker("Lock after", selection: $s.lockDelay) {
@@ -162,7 +175,8 @@ struct CalibrationView: View {
                 Button("Start") { agent.startCalibration() }
             }
         }
-        .padding(24).frame(width: 360, height: 220)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(24).frame(width: 360).frame(minHeight: 220)
         .onDisappear { agent.endCalibration() }
     }
 }

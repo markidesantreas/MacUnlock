@@ -4,7 +4,7 @@ import Foundation
 public let protocolVersion: UInt8 = 1
 
 public enum MessageType: UInt8, Codable, Sendable {
-    case challenge = 1, approval, lockCommand, pairingRequest, pairingResponse, unlockRequest, presenceReport
+    case challenge = 1, approval, lockCommand, pairingRequest, pairingResponse, unlockRequest, presenceReport, macState
 }
 
 /// `dismiss`: the Mac was unlocked another way; the phone drops its card/notification. Never approvable.
@@ -81,10 +81,14 @@ public struct PairingRequest: WireMessage {
     public var approvalKey: Data   // P256 rawRepresentation
     public var presenceKey: Data
     public var presenceProof: Data
+    /// Suggested name shown on the Mac (editable there). Optional so older phones still decode.
+    public var deviceName: String?
 
-    public init(macID: UUID, deviceID: UUID, pairingToken: Data, approvalKey: Data, presenceKey: Data, presenceProof: Data) {
+    public init(macID: UUID, deviceID: UUID, pairingToken: Data, approvalKey: Data, presenceKey: Data, presenceProof: Data,
+                deviceName: String? = nil) {
         self.macID = macID; self.deviceID = deviceID; self.pairingToken = pairingToken
         self.approvalKey = approvalKey; self.presenceKey = presenceKey; self.presenceProof = presenceProof
+        self.deviceName = deviceName
     }
 
     static func proofInput(macID: UUID, deviceID: UUID, token: Data, approvalKey: Data) -> Data {
@@ -148,4 +152,24 @@ public enum BLE {
     public static let serviceUUID = "6E1A0001-5B7C-4C1D-9A3E-0D6F2B8C4A10"
     public static let requestUUID = "6E1A0002-5B7C-4C1D-9A3E-0D6F2B8C4A10"   // Mac -> phone, notify
     public static let responseUUID = "6E1A0003-5B7C-4C1D-9A3E-0D6F2B8C4A10"  // phone -> Mac, write
+}
+
+/// Mac -> phone. Signed by the Mac identity key. Tells the phone whether the screen is locked, so it shows
+/// only the button that applies. Display only: a stale or missing state never unlocks anything.
+public struct MacState: WireMessage {
+    public static let type = MessageType.macState
+    public var macID: UUID
+    public var deviceID: UUID
+    public var locked: Bool
+    public var issuedAt: Date
+    public var expiresAt: Date
+
+    public init(macID: UUID, deviceID: UUID, locked: Bool, issuedAt: Date, expiresAt: Date) {
+        self.macID = macID; self.deviceID = deviceID; self.locked = locked
+        self.issuedAt = issuedAt; self.expiresAt = expiresAt
+    }
+
+    public static func make(macID: UUID, deviceID: UUID, locked: Bool, now: Date = Date()) -> MacState {
+        MacState(macID: macID, deviceID: deviceID, locked: locked, issuedAt: now, expiresAt: now.addingTimeInterval(Challenge.lifetime))
+    }
 }

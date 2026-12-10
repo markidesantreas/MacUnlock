@@ -53,12 +53,18 @@ enum PhoneKeys {
 
     /// Prompts for Face ID up front (the implicit prompt during signing doesn't show reliably), then the
     /// key uses that already-evaluated context, so it's still one Face ID per approval.
-    static func approvalAfterFaceID(reason: String) async throws -> SecureEnclave.P256.Signing.PrivateKey {
+    /// `reuseWithin` > 0 reuses the last Face ID-evaluated context for that many seconds (D25); 0 asks every time.
+    @MainActor static func approvalAfterFaceID(reason: String, reuseWithin: TimeInterval) async throws -> SecureEnclave.P256.Signing.PrivateKey {
         guard let d = read("approval") else { throw KeyError(description: "No approval key") }
+        if let l = lastAuth, Date().timeIntervalSince(l.at) < reuseWithin {
+            return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d, authenticationContext: l.ctx)
+        }
         let ctx = LAContext()
         try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+        lastAuth = (ctx, Date())
         return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d, authenticationContext: ctx)
     }
+    @MainActor private static var lastAuth: (ctx: LAContext, at: Date)?
 
     /// `reason` is shown in the Face ID prompt.
     static func approval(reason: String) throws -> SecureEnclave.P256.Signing.PrivateKey {

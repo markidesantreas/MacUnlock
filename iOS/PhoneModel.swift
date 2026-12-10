@@ -28,8 +28,15 @@ struct PairingFlow {
     private(set) var status = "Starting"
     var error: String?
     private(set) var rssi: Int?
+    private(set) var connected = false
+    private(set) var macStates: [UUID: MacState] = [:]   // newest state per Mac; empty while disconnected
     private(set) var faceIDAt: Date? = UserDefaults.standard.object(forKey: "faceIDAt") as? Date
+    /// Seconds a Face ID stays good for further approvals (Settings: Instant, 15 s, 30 s, 1, 5 or 10 min). See D25.
+    var faceIDReuse = UserDefaults.standard.integer(forKey: "faceIDReuse") {
+        didSet { UserDefaults.standard.set(faceIDReuse, forKey: "faceIDReuse") }
+    }
     private var smoother = RSSISmoother()
+    private var unlockTapped: (mac: UUID, at: Date)?   // set by the in-app Unlock button so its challenge is approved without a second tap
 
     private let log = Logger(subsystem: "com.macunlock", category: "phone")
     private let ble = BLECentral()
@@ -42,7 +49,8 @@ struct PairingFlow {
         ble.onChange = { [weak self] in
             guard let self else { return }
             status = ble.stateText
-            if ble.connectedCount == 0 { smoother.reset(); rssi = nil }
+            connected = ble.connectedCount > 0
+            if ble.connectedCount == 0 { smoother.reset(); rssi = nil; macStates = [:] }
         }
         ble.onRSSI = { [weak self] in self?.sendPresence(rawRSSI: $0) }
         ble.start()
@@ -63,6 +71,7 @@ struct PairingFlow {
         switch env.type {
         case .challenge: handleChallenge(env)
         case .pairingResponse: handlePairingResponse(env)
+        case .macState: handleMacState(env)
         default: break   // phones only act on Mac-signed challenges and pairing responses
         }
     }
@@ -78,7 +87,21 @@ struct PairingFlow {
             }
             guard c.action == .unlock else { return }
             pending = PendingApproval(mac: mac, challenge: c, envelope: env)
-            notify(mac: mac, envelope: env)
+            if let t = unlockTapped, t.mac == mac.id, Date().timeIntervalSince(t.at) < 30,
+               UIApplication.shared.applicationState == .active {
+                unlockTapped = nil
+                Task { await approve() }
+            } else { notify(mac: mac, envelope: env) }
+            return
+        }
+    }
+
+    private func handleMacState(_ env: Envelope) {
+        for mac in macs {
+            guard let key = try? P256.Signing.PublicKey(rawRepresentation: mac.macKey),
+                  let s = try? Verify.macState(env, macKey: key, macID: mac.id, deviceID: deviceID) else { continue }
+            if let old = macStates[mac.id], old.issuedAt >= s.issuedAt { return }   // replayed or out of order
+            macStates[mac.id] = s
             return
         }
     }
@@ -124,10 +147,11 @@ struct PairingFlow {
 
     func approve() async {
         guard let p = pending else { return }
+        error = nil   // each new attempt replaces the last error
         guard Date() < p.challenge.expiresAt else { pending = nil; error = "That request expired."; return }
         do {
             let a = Approval(macID: p.mac.id, deviceID: deviceID, challengeDigest: Challenge.digest(of: p.envelope), approved: true)
-            let key = try await PhoneKeys.approvalAfterFaceID(reason: "Unlock \(p.mac.name)")
+            let key = try await PhoneKeys.approvalAfterFaceID(reason: "Unlock \(p.mac.name)", reuseWithin: TimeInterval(faceIDReuse))
             let env = try await Task.detached { try Envelope.seal(a, signer: key) }.value   // Face ID prompt happens here
             pending = nil
             markFaceID()
@@ -146,6 +170,7 @@ struct PairingFlow {
 
     /// Lets the user refresh the Face ID time that auto-unlock on the Mac relies on.
     func verifyFaceID() async {
+        error = nil
         let ctx = LAContext()
         do {
             if try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "Allow auto-unlock on your Mac for a while") {
@@ -168,11 +193,14 @@ struct PairingFlow {
 
 
     func lock(_ mac: PairedMac) {
+        error = nil
         do { try send(Envelope.seal(LockCommand.make(macID: mac.id, deviceID: deviceID), signer: PhoneKeys.presence())) }
         catch { self.error = "\(error)" }
     }
 
     func requestUnlock(_ mac: PairedMac) {
+        error = nil
+        unlockTapped = (mac.id, Date())
         do { try send(Envelope.seal(UnlockRequest.make(macID: mac.id, deviceID: deviceID), signer: PhoneKeys.presence())) }
         catch { self.error = "\(error)" }
     }
@@ -189,6 +217,7 @@ struct PairingFlow {
     // MARK: Pairing
 
     func beginPairing(scanned: String) {
+        error = nil
         do {
             let qr = try PairingQR.decode(scanned)
             try PhoneKeys.createIfNeeded()
@@ -205,7 +234,8 @@ struct PairingFlow {
         guard var f = pairing else { return }
         do {
             let env = try Pairing.makeRequest(macID: f.qr.macID, deviceID: deviceID, token: f.qr.token,
-                                              approval: try PhoneKeys.approval(reason: "Pair"), presence: try PhoneKeys.presence())
+                                              approval: try PhoneKeys.approval(reason: "Pair"), presence: try PhoneKeys.presence(),
+                                              deviceName: UIDevice.current.name)
             try send(env)
             f.stage = .waitingForMac
         } catch { f.stage = .failed; f.message = "\(error)" }
