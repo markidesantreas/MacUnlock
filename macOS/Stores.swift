@@ -111,6 +111,26 @@ struct DeviceStore {
     }
 }
 
+/// A paired Garmin watch (D30). Its HMAC secret lives in the Keychain, not in this file.
+struct PairedWatch: Codable, Identifiable, Equatable {
+    var id: UUID          // watchID
+    var name: String
+}
+
+struct WatchStore {
+    private let url = Support.dir.appendingPathComponent("watches.json")
+    private static let service = "com.macunlock.watch"
+    func load() -> [PairedWatch] {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([PairedWatch].self, from: $0) } ?? []
+    }
+    func save(_ watches: [PairedWatch]) throws {
+        try JSONEncoder().encode(watches).write(to: url, options: .atomic)
+    }
+    func secret(_ id: UUID) throws -> Data? { try Keychain.get(service: Self.service, account: id.uuidString) }
+    func setSecret(_ secret: Data, for id: UUID) throws { try Keychain.set(secret, service: Self.service, account: id.uuidString) }
+    func deleteSecret(_ id: UUID) { Keychain.delete(service: Self.service, account: id.uuidString) }
+}
+
 struct AuditEntry: Codable, Identifiable {
     var id = UUID()
     var date = Date()

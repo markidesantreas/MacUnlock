@@ -17,6 +17,11 @@ import UnlockKit
         }
         .windowResizability(.contentSize)
 
+        Window("Pair a Garmin watch", id: "pair-watch") {
+            WatchPairingView(agent: agent)
+        }
+        .windowResizability(.contentSize)
+
         Window("Calibrate distance", id: "calibrate") {
             CalibrationView(agent: agent)
         }
@@ -48,7 +53,18 @@ struct MenuView: View {
                     Spacer(); Button("Remove") { agent.remove(d) }.buttonStyle(.link)
                 }
             }
-            Button("Pair new device…") { openWindow(id: "pair"); NSApp.activate(ignoringOtherApps: true); agent.startPairing() }
+            ForEach(agent.watches) { w in
+                HStack {
+                    Image(systemName: "applewatch.side.right").foregroundStyle(.secondary)
+                    TextField("Name", text: Binding(get: { w.name }, set: { agent.renameWatch(w, to: $0) })).textFieldStyle(.plain)
+                    Spacer(); Button("Remove") { agent.removeWatch(w) }.buttonStyle(.link)
+                }
+            }
+            if !agent.watches.isEmpty { Text(agent.watchWindowSummary).font(.caption).foregroundStyle(.secondary) }
+            HStack {
+                Button("Pair new device…") { openWindow(id: "pair"); NSApp.activate(ignoringOtherApps: true); agent.startPairing() }
+                Button("Pair Garmin watch…") { openWindow(id: "pair-watch"); NSApp.activate(ignoringOtherApps: true); agent.startWatchPairing() }
+            }
             Divider()
             Toggle("Launch at login", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { _, on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
@@ -102,6 +118,50 @@ struct PairingView: View {
     }
 }
 
+struct WatchPairingView: View {
+    let agent: Agent
+    @State private var password = ""
+    @State private var name = "Garmin fēnix 8"
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if let p = agent.watchPairing {
+                switch p.stage {
+                case .waitingForWatch:
+                    Text("Open MacUnlock on your Garmin watch and choose Pair").font(.headline).multilineTextAlignment(.center)
+                    ProgressView()
+                    Text("Keep the watch close to this Mac.").font(.caption).foregroundStyle(.secondary)
+                case .confirmCode:
+                    Text("Does your watch show this code?").font(.headline)
+                    Text(p.code ?? "").font(.system(size: 44, design: .monospaced).bold())
+                    HStack { Button("No, cancel") { agent.cancelWatchPairing() }; Button("Yes, it matches") { agent.watchCodeMatches() }.keyboardShortcut(.defaultAction) }
+                case .password:
+                    Text("Finish pairing").font(.headline)
+                    Form {
+                        TextField("Watch name", text: $name)
+                        SecureField("Mac login password", text: $password)
+                    }
+                    .frame(width: 290)
+                    Text("The password is stored only in this Mac's Keychain and never leaves it. Turn on the watch passcode (Settings → Security on the watch) so a watch taken off your wrist can't be used.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let e = p.error { Text(e).foregroundStyle(.red).font(.caption) }
+                    HStack {
+                        Button("Cancel") { agent.cancelWatchPairing() }
+                        Button("Pair") { agent.submitWatchPassword(password, name: name); password = "" }.keyboardShortcut(.defaultAction)
+                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
+                    }
+                }
+            } else {
+                Text("Done. You can close this window.")
+                Button("Pair another watch") { agent.startWatchPairing() }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(24).frame(width: 340).frame(minHeight: 260)
+        .onDisappear { agent.cancelWatchPairing() }
+    }
+}
+
 enum QRImage {
     static func make(_ text: String) -> NSImage? {
         let f = CIFilter.qrCodeGenerator()
@@ -136,6 +196,16 @@ struct SettingsSection: View {
                     }
                     Text("Unlocks when you wake this Mac with the phone unlocked, nearby, and Face ID passed recently. Anyone who wakes the Mac while your unlocked phone is near can get in.")
                         .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            if !agent.watches.isEmpty {
+                Picker("Accept the watch for", selection: $s.watchWindow) {
+                    ForEach(WatchWindow.allCases) { Text($0.label).tag($0) }
+                }
+                Text("After you type the Mac password. Watch unlocks don't extend it; after a restart the password is needed once.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Watch counts as near at", selection: $s.watchNearThreshold) {
+                    ForEach([-60.0, -65, -70, -75, -80, -85], id: \.self) { Text("≥ \(Int($0)) dBm").tag($0) }
                 }
             }
             HStack {

@@ -152,6 +152,9 @@ public enum BLE {
     public static let serviceUUID = "6E1A0001-5B7C-4C1D-9A3E-0D6F2B8C4A10"
     public static let requestUUID = "6E1A0002-5B7C-4C1D-9A3E-0D6F2B8C4A10"   // Mac -> phone, notify
     public static let responseUUID = "6E1A0003-5B7C-4C1D-9A3E-0D6F2B8C4A10"  // phone -> Mac, write
+    /// Garmin watch (D30, D31): its own characteristics in the main service, so it never sees phone traffic.
+    public static let watchRxUUID = "6E1A0012-5B7C-4C1D-9A3E-0D6F2B8C4A10"   // Mac -> watch, notify
+    public static let watchTxUUID = "6E1A0013-5B7C-4C1D-9A3E-0D6F2B8C4A10"   // watch -> Mac, write
 }
 
 /// Mac -> phone. Signed by the Mac identity key. Tells the phone whether the screen is locked, so it shows

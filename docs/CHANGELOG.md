@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-10 (Garmin)
+- Garmin watch unlock (D30, D31, docs/GARMIN.md): UnlockKit watch protocol and tests; Mac watch service, Pair Garmin watch window, watch list and "Accept the watch for" setting; Connect IQ app for the fēnix 8 (pair, unlock on open, lock). Crypto checked against CryptoKit in the Connect IQ simulator. Pairing and unlock pass on the fēnix 8 after moving the watch characteristics into the main service (I27).
+
+## 2026-12-10 (docs)
+- **f355b98** Garmin watch plan (D30) and Connect IQ starter project.
+
 ## 2026-12-10
 - **b2ce1dd** Simpler phone UI, lock state on phone, auto-lock and sleep fixes
   - Phone main screen: one Lock or Unlock button per Mac, picked by the Mac's lock state, with connection and state next to the name. Unlock also approves Mac-started requests; Face ID runs without a second tap.

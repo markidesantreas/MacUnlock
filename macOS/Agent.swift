@@ -14,6 +14,17 @@ struct PairingSession {
     var error: String?
 }
 
+/// What the Garmin pairing window shows (D30).
+struct WatchPairingSession {
+    enum Stage { case waitingForWatch, confirmCode, password }
+    var stage = Stage.waitingForWatch
+    let mac = Watch.MacPairing()   // fresh key per attempt
+    var watchID: UUID?
+    var secret: Data?
+    var code: String?
+    var error: String?
+}
+
 /// Glues Bluetooth, lock detection, verification and unlocking together.
 /// Failure is safe: on any error it logs and does nothing, so normal password entry keeps working.
 @MainActor @Observable final class Agent {
@@ -53,8 +64,22 @@ struct PairingSession {
     private var collecting = false
     private(set) var calibration: Calibration?
 
+    // Garmin watch (D30). Kept apart from `devices`: a watch is only connected while its app is open,
+    // so it must not count for proximity, auto-lock or phone challenges.
+    private(set) var watches: [PairedWatch] = []
+    private(set) var watchPairing: WatchPairingSession?
+    private let watchStore = WatchStore()
+    private var watchPending: [UUID: Data] = [:]   // watchID -> issued challenge frame, single use
+    private var watchFailures: [UUID: Int] = [:]    // bad proofs in a row
+    /// Last unlock by typed password or phone approval. Memory only, so a restart clears it (D31).
+    private(set) var lastPasswordUnlock: Date?
+    /// Set just before the watch or auto-unlock types the password, so that unlock doesn't count as a password unlock.
+    private var silentUnlockAt: Date?
+
     init() {
         devices = store.load()
+        watches = watchStore.load()
+        if !LockMonitor.isLocked { lastPasswordUnlock = Date() }   // started in an unlocked session: the user just logged in (D31)
         do { identity = try MacIdentity.loadOrCreate() } catch {
             startupError = "Identity key failed: \(error)"; log.error("\(error)"); status = "Error"; return
         }
@@ -68,6 +93,8 @@ struct PairingSession {
         updateTimer()
         ble.onSubscribe = { [weak self] central in self?.subscribed(central) }
         ble.onStateChange = { [weak self] in self?.refreshStatus() }
+        ble.onWatchMessage = { [weak self] frame in self?.receiveWatch(frame) }
+        ble.keepAdvertising = !watches.isEmpty
         ble.start()
         refreshStatus()
     }
@@ -104,6 +131,10 @@ struct PairingSession {
         }
         pending.removeAll()
         sendState()
+        let byPassword = Date().timeIntervalSince(silentUnlockAt ?? .distantPast) > 15
+        silentUnlockAt = nil
+        guard byPassword else { return }
+        lastPasswordUnlock = Date(); watchFailures.removeAll()
         if lockedOut { lockedOut = false; failures.removeAll(); audit.record("Manual login: challenges re-enabled"); refreshStatus() }
     }
 
@@ -181,6 +212,7 @@ struct PairingSession {
                   trackers[d.id]?.state == .near,
                   Verify.faceIDIsRecent(r.faceIDAt, window: TimeInterval(settings.faceIDWindow.rawValue), now: now) else { continue }
             autoUnlockArmedUntil = .distantPast   // one attempt per wake
+            silentUnlockAt = Date()
             Task {
                 do { try await ScreenController.unlock(); audit.record("Auto-unlocked: \(d.name) is near") }
                 catch { unlockFailed("Auto-unlock failed", error) }
@@ -436,6 +468,137 @@ struct PairingSession {
         trackers[device.id] = nil; readings[device.id] = nil
         try? store.save(devices)
         audit.record("Removed \(device.name)")
+    }
+}
+
+// MARK: Garmin watch (D30, docs/GARMIN.md)
+
+extension Agent {
+    var watchWindowSummary: String {
+        guard let last = lastPasswordUnlock,
+              WatchPolicy.windowOpen(lastPasswordUnlock: last, window: TimeInterval(settings.watchWindow.rawValue))
+        else { return "Watch needs the Mac password typed once first" }
+        let until = last.addingTimeInterval(TimeInterval(settings.watchWindow.rawValue))
+        return "Watch accepted until \(until.formatted(date: .omitted, time: .shortened))"
+    }
+
+    func startWatchPairing() { watchPairing = WatchPairingSession(); updateWatchAdvertising() }
+
+    func cancelWatchPairing() {
+        if watchPairing?.watchID != nil { ble.sendWatch(Watch.result(.rejected)) }
+        watchPairing = nil; updateWatchAdvertising()
+    }
+
+    func watchCodeMatches() { watchPairing?.stage = .password }
+
+    func submitWatchPassword(_ password: String, name: String) {
+        guard let p = watchPairing, let id = p.watchID, let secret = p.secret else { return }
+        guard PasswordStore.verify(password) else { watchPairing?.error = "That password is wrong."; return }
+        do {
+            try PasswordStore.save(password)
+            try watchStore.setSecret(secret, for: id)
+            watches.removeAll { $0.id == id }
+            watches.append(PairedWatch(id: id, name: name))
+            try watchStore.save(watches)
+            ble.sendWatch(Watch.pairDone(secret: secret))
+            lastPasswordUnlock = Date()   // the password was just typed
+            audit.record("Paired with \(name)")
+            watchPairing = nil; updateWatchAdvertising()
+        } catch { watchPairing?.error = "Could not save: \(error)" }
+    }
+
+    func renameWatch(_ w: PairedWatch, to name: String) {
+        guard let i = watches.firstIndex(where: { $0.id == w.id }) else { return }
+        watches[i].name = name
+        try? watchStore.save(watches)
+    }
+
+    func removeWatch(_ w: PairedWatch) {
+        watches.removeAll { $0.id == w.id }
+        watchStore.deleteSecret(w.id)
+        watchPending[w.id] = nil; watchFailures[w.id] = nil
+        try? watchStore.save(watches)
+        updateWatchAdvertising()
+        audit.record("Removed \(w.name)")
+    }
+
+    /// The Mac stops advertising once a phone connects; a watch could then never find it.
+    private func updateWatchAdvertising() { ble.keepAdvertising = !watches.isEmpty || watchPairing != nil }
+
+    fileprivate func receiveWatch(_ frame: Data) {
+        do {
+            switch Watch.kind(of: frame) {
+            case .pairHello: try watchPairHello(frame)
+            case .hello: try watchHello(frame)
+            case .proof: try watchProof(frame)
+            default: throw UnlockError.wrongMessageType
+            }
+        } catch { audit.record("Rejected watch message: \(error)") }
+    }
+
+    private func watchPairHello(_ frame: Data) throws {
+        guard var p = watchPairing, p.stage == .waitingForWatch, let identity else { throw UnlockError.unexpectedParty }
+        let hello = try Watch.PairKey(frame, kind: .pairHello)
+        let r = try p.mac.accept(hello, macID: identity.id)
+        p.watchID = hello.id; p.secret = r.secret; p.code = r.code; p.stage = .confirmCode
+        watchPairing = p
+        ble.sendWatch(p.mac.reply(macID: identity.id))
+    }
+
+    /// Any watch can ask; only a paired, not locked-out one gets a challenge.
+    private func watchHello(_ frame: Data) throws {
+        guard let identity else { return }
+        let h = try Watch.Hello(frame)
+        guard watches.contains(where: { $0.id == h.watchID }) else { ble.sendWatch(Watch.result(.unknownWatch)); return }
+        guard (watchFailures[h.watchID] ?? 0) < 5 else { ble.sendWatch(Watch.result(.lockedOut)); return }
+        let c = Watch.Challenge.make(macID: identity.id, watchID: h.watchID, action: h.action).encoded
+        watchPending[h.watchID] = c
+        ble.sendWatch(c)
+    }
+
+    private func watchProof(_ frame: Data) throws {
+        let claimed = try Watch.Proof(frame)
+        guard let w = watches.first(where: { $0.id == claimed.watchID }),
+              let issued = watchPending.removeValue(forKey: w.id),   // single use, whatever happens next
+              let secret = try watchStore.secret(w.id) else { throw UnlockError.unexpectedParty }
+        let proof: Watch.Proof
+        do { proof = try Verify.watchProof(frame, issued: issued, secret: secret) } catch {
+            let n = (watchFailures[w.id] ?? 0) + 1
+            watchFailures[w.id] = n
+            if n == 5 { audit.record("\(w.name) locked out after 5 bad proofs: type the Mac password to re-enable it") }
+            ble.sendWatch(Watch.result(.rejected))
+            throw error
+        }
+        watchFailures[w.id] = nil
+        if try Watch.Challenge(issued).action == .lock {
+            holdAutoUnlock = true
+            audit.record("Locked by \(w.name)")
+            ScreenController.lock()
+            ble.sendWatch(Watch.result(.locked))
+            return
+        }
+        let window = TimeInterval(settings.watchWindow.rawValue)
+        let refused: Watch.Result? =
+            !LockMonitor.isLocked ? .notLocked :
+            Double(proof.rssi) < settings.watchNearThreshold ? .tooFar :
+            !WatchPolicy.windowOpen(lastPasswordUnlock: lastPasswordUnlock, window: window) ? .passwordNeeded : nil
+        if let refused {
+            audit.record("\(w.name) unlock refused: \(refused) (\(proof.rssi) dBm)")
+            ble.sendWatch(Watch.result(refused))
+            return
+        }
+        silentUnlockAt = Date()
+        Task {
+            do {
+                try await ScreenController.unlock()
+                audit.record("Unlocked by \(w.name) (\(proof.rssi) dBm)")
+                ble.sendWatch(Watch.result(.unlocked))
+            } catch {
+                silentUnlockAt = nil
+                ble.sendWatch(Watch.result(.failed))
+                unlockFailed("Watch unlock", error)
+            }
+        }
     }
 }
 

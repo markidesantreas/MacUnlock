@@ -81,14 +81,19 @@ Record the results in DECISIONS.md.
 - [ ] Passphrase factor end to end
 - [ ] Remote unlock off by default, per-Mac toggle
 
-## Milestone G — Garmin watch unlock (planned, D30, docs/GARMIN.md)
-- [ ] Spikes G1–G5: fēnix 8 connects to the Mac peripheral, write sizes, ECDH/HMAC match CryptoKit, passcode closes the app on removal, storage over USB
-- [ ] UnlockKit: watch message codec, pairing derivation, `Verify.garminProof`, 8-hour window rule, known-answer tests
-- [ ] Mac: watch characteristic and pairing advert in `BLEPeripheral`
-- [ ] Mac: "Pair Garmin watch" window with the 6-digit code; watch in the device list
-- [ ] Mac: challenge/proof handling, lockout, 8 h rule, audit entries
-- [ ] Watch app (`garmin/macUnlock/`): pair, unlock/lock
-- [ ] Device test scenarios in TESTING.md
+## Milestone G — Garmin watch unlock (D30, D31, docs/GARMIN.md)
+- [x] Spike G1: fēnix 8 connects to the Mac, writes and gets notifications (T40, after I27)
+- [x] Spike G2: 20-byte frames via `Chunker` work (82-byte pairing messages went through, T40)
+- [x] Spike G3: ECDH/HMAC match CryptoKit (Connect IQ simulator; keys and secrets are little-endian)
+- [ ] Spike G4: passcode closes the app when the watch comes off (owner, T46)
+- [ ] Spike G5: storage readable over USB while passcode-locked? (owner, T47)
+- [x] UnlockKit: watch frames, pairing maths, `Verify.watchProof`, 8-hour window rule, known-answer tests
+- [x] Mac: watch service and routing in `BLEPeripheral`; keeps advertising once a watch is paired
+- [x] Mac: "Pair Garmin watch" window with the 6-digit code; watches in the device list (rename, remove)
+- [x] Mac: challenge/proof handling, 5-in-a-row lockout, 8-hour rule and setting, audit entries
+- [x] Watch app (`garmin/macUnlock/`): pair, unlock on open, lock, forget; crypto tests pass in the simulator
+- [x] Device test scenarios in TESTING.md (T40–T47)
+- [ ] Owner: run T42, T44–T50 on the fēnix 8 (T40, T41, T43 pass)
 
 ## Later / paid version
 - Touch ID testing, Apple Watch, multiple-user Macs, notarized installer, privacy policy, security review.

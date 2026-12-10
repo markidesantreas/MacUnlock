@@ -3,26 +3,24 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 class macUnlockApp extends Application.AppBase {
+    private var _session as Session?;
 
     function initialize() {
         AppBase.initialize();
     }
 
-    // onStart() is called on application start up
     function onStart(state as Dictionary?) as Void {
+        _session = new Session();
+        // Opening the app is the request: unlock straight away (pair first if this watch isn't paired yet).
+        _session.start(Session.MODE_UNLOCK);
     }
 
-    // onStop() is called when your application is exiting
     function onStop(state as Dictionary?) as Void {
+        if (_session != null) { _session.stop(); }
     }
 
-    // Return the initial view of your application here
     function getInitialView() as [Views] or [Views, InputDelegates] {
-        return [ new macUnlockView(), new macUnlockDelegate() ];
+        var s = _session as Session;
+        return [ new MainView(s), new MainDelegate(s) ];
     }
-
-}
-
-function getApp() as macUnlockApp {
-    return Application.getApp() as macUnlockApp;
 }

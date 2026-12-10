@@ -37,16 +37,16 @@
 - **FR4.2** Remote unlock requires Face ID plus the app passphrase.
 - **FR4.3** Remote unlock can be disabled per Mac and is off by default.
 
-### G: Garmin watch unlock (planned, D30, docs/GARMIN.md)
+### G: Garmin watch unlock (D30, D31, docs/GARMIN.md)
 - **FRG.1** Pair a Garmin watch (fēnix 8) with the Mac without the phone: Mac password to start, 6-digit code confirmed on the Mac.
 - **FRG.2** Opening the watch app while wearing the (passcode-unlocked) watch and tapping Unlock unlocks a locked Mac with no further PIN; a Lock action locks it. The watch works on its own, with or without the phone.
-- **FRG.3** The Mac accepts the watch only when it is near and within a set time (4/8/24 h, default 8 h) of the last password or phone unlock. Watch unlocks don't extend it; after a restart the password is needed once first.
+- **FRG.3** The Mac accepts the watch only when it is near (signal measured by the watch) and within a set time (4/8/24 h, default 8 h) of the last password or phone unlock. Watch unlocks don't extend it; after a restart the password is needed once first.
 - **FRG.4** 5 wrong proofs lock out the watch until the Mac password is typed.
 - **FRG.5** Watch unlocks, failures and lockouts appear in the Mac audit log.
 
 ## Approval factors
 - Face ID is the default factor.
-- Garmin watch (planned): watch secret, with Garmin's wrist-off passcode turned on; no app PIN (D30).
+- Garmin watch: watch secret, with Garmin's wrist-off passcode turned on; no app PIN (D30).
 - Optional app passphrase as a second factor, configurable per Mac. Mandatory for remote unlock.
 
 ## Non-functional requirements

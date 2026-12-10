@@ -17,6 +17,15 @@ enum FaceIDWindow: Int, CaseIterable, Identifiable {
     }
 }
 
+/// How long after a password (or phone) unlock the Garmin watch is accepted (D30). No "always".
+enum WatchWindow: Int, CaseIterable, Identifiable {
+    case h4 = 14400, h8 = 28800, h24 = 86400
+    var id: Int { rawValue }
+    var label: String {
+        switch self { case .h4: "4 hours"; case .h8: "8 hours"; case .h24: "24 hours" }
+    }
+}
+
 /// Per-Mac settings, kept in UserDefaults. Everything here is off or conservative by default.
 @MainActor @Observable final class Settings {
     static let defaultNear = -65.0, defaultAway = -80.0
@@ -35,6 +44,9 @@ enum FaceIDWindow: Int, CaseIterable, Identifiable {
     var faceIDWindow: FaceIDWindow { didSet { d.set(faceIDWindow.rawValue, forKey: "faceIDWindow"); onChange() } }
     /// Stops idle system sleep so Bluetooth keeps running and the phone can reach the Mac (D28). The display still sleeps and locks.
     var keepAwake: Bool { didSet { d.set(keepAwake, forKey: "keepAwake"); onChange() } }
+    var watchWindow: WatchWindow { didSet { d.set(watchWindow.rawValue, forKey: "watchWindow"); onChange() } }
+    /// The watch measures the Mac's advertisement from the wrist, so it gets its own threshold, apart from the phone's calibration (D31).
+    var watchNearThreshold: Double { didSet { d.set(watchNearThreshold, forKey: "watchNearThreshold"); onChange() } }
     var nearThreshold: Double { didSet { d.set(nearThreshold, forKey: "nearThreshold"); onChange() } }
     var awayThreshold: Double { didSet { d.set(awayThreshold, forKey: "awayThreshold"); onChange() } }
 
@@ -44,6 +56,8 @@ enum FaceIDWindow: Int, CaseIterable, Identifiable {
         autoUnlockEnabled = d.bool(forKey: "autoUnlockEnabled") && d.bool(forKey: "autoLockEnabled")
         faceIDWindow = FaceIDWindow(rawValue: d.integer(forKey: "faceIDWindow")) ?? .h1
         keepAwake = d.object(forKey: "keepAwake") as? Bool ?? true
+        watchWindow = WatchWindow(rawValue: d.integer(forKey: "watchWindow")) ?? .h8
+        watchNearThreshold = d.object(forKey: "watchNearThreshold") as? Double ?? -75   // shortcut: a guess; tune from the dBm the watch shows (T43, T48)
         nearThreshold = d.object(forKey: "nearThreshold") as? Double ?? Self.defaultNear
         awayThreshold = d.object(forKey: "awayThreshold") as? Double ?? Self.defaultAway
     }

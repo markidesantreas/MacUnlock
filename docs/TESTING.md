@@ -49,6 +49,24 @@ Where to look when something fails: the status and error text on the phone, the 
 | T35 | Settings page | Gear icon on the phone | Face ID time, Verify Face ID, Macs (swipe to remove, Pair a Mac), Connection | Pass|
 | T36 | Menu text | Open Mac menu with auto-unlock on; run Calibrate | All text wraps, nothing truncated | Pass|
 
+
+## Garmin watch (fēnix 8, docs/GARMIN.md)
+Before: Mac agent rebuilt from Xcode; watch app built with your developer key and copied to the watch; watch passcode on (Settings → Security). Turn on "Keep this Mac reachable while idle".
+
+| # | Scenario | Steps | Expected | Result |
+|---|---|---|---|---|
+| T40 | G1: watch reaches the Mac | Mac menu → **Pair Garmin watch…**; on the watch MENU → **Pair with Mac** | Watch shows Scanning → Found Mac (dBm) → Connected → Pairing → a 6-digit code. If it stops, note the last step | Pass (2026-12-10, 2nd run after I27 fix; 1st run: "Send failed") |
+| T41 | Pair | Codes match on both screens → Yes, it matches → name, Mac password → Pair | Watch "Paired" and vibrates; menu lists the watch (watch icon) and "Watch accepted until …" | Pass (2026-12-10) |
+| T42 | Cancel or wrong code | Pair again, click **No, cancel** | Watch "Pairing cancelled"; the earlier pairing still works | |
+| T43 | Unlock on open | Lock Mac, wait 10 s, open MacUnlock on the watch | Mac unlocks within ~3 s; watch "Unlocked"; audit "Unlocked by … (dBm)" | Pass (2026-12-10) |
+| T44 | Lock | Watch MENU → Lock Mac | Mac locks; watch "Locked" | |
+| T45 | Window not extended | Note "Watch accepted until" time; lock, unlock with the watch; then lock and type the password | Time unchanged after the watch unlock; moves after the password | |
+| T46 | G4: off the wrist | Take the watch off, try to open the app | Watch asks for its passcode first; a running app closes | |
+| T47 | G5: storage over USB | Watch passcode-locked, connect USB | Note whether the watch's files can be browsed | |
+| T48 | Too far | Walk to where the Mac should lock, open the app | "Too far (… dBm)"; Mac stays locked. If T43 already said "Too far" at the desk, note the dBm and lower "Watch counts as near at" | |
+| T49 | Phone and watch together | Phone app connected to the Mac, then T43 | Watch still finds the Mac and unlocks | |
+| T50 | Forget | Watch MENU → Forget pairing, open app | "Not paired"; Mac unaffected (remove the watch there too) | |
+
 ## Issue list
 
 | # | Issue | Status |
@@ -79,3 +97,4 @@ Where to look when something fails: the status and error text on the phone, the 
 | I24 | Unlock button icon not showing | Fixed (fill icons, title-and-icon style). Check in T28 |
 | I25 | Mac menu and Calibrate text truncated | Fixed (text wraps, windows grow). Verify with T36 |
 | I26 | Paired device always named "iPhone" | Fixed: device sends its name at pairing; rename in the menu. Verify with T31, T32 |
+| I27 | Watch write refused by macOS ("inactive session", ATT 242) after subscribing (T40) | Fixed: watch characteristics moved into the main service (agent quit and Mac Bluetooth toggled before the retest, so a stale Bluetooth database is not ruled out). T40 passes; iPad still works |
