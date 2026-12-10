@@ -47,11 +47,6 @@ struct MenuView: View {
             }
             Button("Pair new device…") { openWindow(id: "pair"); NSApp.activate(ignoringOtherApps: true); agent.startPairing() }
             Divider()
-            Text("Recent activity").font(.subheadline).foregroundStyle(.secondary)
-            ForEach(agent.audit.recent.suffix(8).reversed()) { e in
-                Text("\(e.date.formatted(date: .omitted, time: .standard))  \(e.text)").font(.caption).lineLimit(2)
-            }
-            Divider()
             Toggle("Launch at login", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { _, on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
             Button("Quit") { NSApplication.shared.terminate(nil) }

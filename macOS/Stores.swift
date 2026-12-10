@@ -119,22 +119,12 @@ struct AuditEntry: Codable, Identifiable {
 
 /// Append-only log of unlocks, locks and failures. Never put secrets in `text`.
 @MainActor @Observable final class AuditLog {
-    private(set) var recent: [AuditEntry] = []
     private let logger = Logger(subsystem: "com.macunlock", category: "audit")
     private let url = Support.dir.appendingPathComponent("audit.jsonl")
-
-    init() {
-        if let text = try? String(contentsOf: url, encoding: .utf8) {
-            recent = text.split(separator: "\n").suffix(50).compactMap {
-                try? JSONDecoder().decode(AuditEntry.self, from: Data($0.utf8))
-            }
-        }
-    }
 
     func record(_ text: String) {
         logger.info("\(text, privacy: .public)")
         let entry = AuditEntry(text: text)
-        recent.append(entry); if recent.count > 50 { recent.removeFirst() }
         guard var line = try? JSONEncoder().encode(entry) else { return }
         line.append(0x0A)
         if let h = try? FileHandle(forWritingTo: url) {
