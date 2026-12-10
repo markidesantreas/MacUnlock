@@ -58,12 +58,9 @@ struct PairingSheet: View {
             VStack(spacing: 20) {
                 if let f = model.pairing {
                     switch f.stage {
-                    case .confirmCode:
-                        Text("Does \(f.qr.macName) show this code?").font(.headline)
-                        Text(f.code).font(.system(size: 48, design: .monospaced).bold())
-                        Button("Yes, it matches") { model.confirmPairing() }.buttonStyle(.borderedProminent)
                     case .waitingForMac:
-                        ProgressView(); Text("Confirm on your Mac, then enter its password there.")
+                        Text(f.code).font(.system(size: 48, design: .monospaced).bold())
+                        ProgressView(); Text("Check that \(f.qr.macName) shows this code, confirm there, then enter its password there.").multilineTextAlignment(.center)
                     case .done:
                         Text("Paired with \(f.qr.macName).").font(.headline)
                         Button("Done") { dismiss() }

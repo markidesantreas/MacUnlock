@@ -1,3 +1,4 @@
+import Observation
 import CoreBluetooth
 import UnlockKit
 import os
@@ -50,13 +51,21 @@ import os
         do {
             switch p.state {
             case .poweredOn:
+                // Fresh objects each power-on: CoreBluetooth asserts if a characteristic is added twice (Bluetooth off/on).
+                p.removeAllServices()
+                requestChar = CBMutableCharacteristic(type: CBUUID(string: BLE.requestUUID), properties: .notify,
+                                                      value: nil, permissions: .readable)
                 let responseChar = CBMutableCharacteristic(type: CBUUID(string: BLE.responseUUID), properties: .write,
                                                            value: nil, permissions: .writeable)
                 let service = CBMutableService(type: CBUUID(string: BLE.serviceUUID), primary: true)
                 service.characteristics = [requestChar, responseChar]
                 p.add(service)
             case .unauthorized: setState("Bluetooth permission denied")
-            case .poweredOff: setState("Bluetooth is off")
+            case .poweredOff:
+                let gone = subscribed.map(\.identifier)
+                subscribed.removeAll(); subscriberCount = 0; outbox.removeAll(); reassemblers.removeAll()
+                setState("Bluetooth is off")
+                gone.forEach(onDisconnect)
             default: setState("Bluetooth unavailable")
             }
         }
@@ -66,8 +75,12 @@ import os
         do {
             if let error { log.error("add service: \(error.localizedDescription, privacy: .public)"); setState("Bluetooth error"); return }
             p.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: BLE.serviceUUID)]])
-            setState("Advertising")
         }
+    }
+
+    func peripheralManagerDidStartAdvertising(_ p: CBPeripheralManager, error: Error?) {
+        if let error { log.error("advertising: \(error.localizedDescription, privacy: .public)"); setState("Advertising failed: \(error.localizedDescription)") }
+        else { setState("Advertising") }
     }
 
     func peripheralManager(_ p: CBPeripheralManager, central: CBCentral, didSubscribeTo c: CBCharacteristic) {

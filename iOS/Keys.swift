@@ -51,6 +51,15 @@ enum PhoneKeys {
         try write(p.dataRepresentation, "presence")
     }
 
+    /// Prompts for Face ID up front (the implicit prompt during signing doesn't show reliably), then the
+    /// key uses that already-evaluated context, so it's still one Face ID per approval.
+    static func approvalAfterFaceID(reason: String) async throws -> SecureEnclave.P256.Signing.PrivateKey {
+        guard let d = read("approval") else { throw KeyError(description: "No approval key") }
+        let ctx = LAContext()
+        try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+        return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d, authenticationContext: ctx)
+    }
+
     /// `reason` is shown in the Face ID prompt.
     static func approval(reason: String) throws -> SecureEnclave.P256.Signing.PrivateKey {
         guard let d = read("approval") else { throw KeyError(description: "No approval key") }
@@ -78,7 +87,11 @@ struct PairedMac: Codable, Identifiable, Equatable {
     static func load() -> [PairedMac] {
         (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([PairedMac].self, from: $0) } ?? []
     }
-    static func save(_ macs: [PairedMac]) throws { try JSONEncoder().encode(macs).write(to: url, options: .atomic) }
+    static func save(_ macs: [PairedMac]) throws {
+        // Application Support doesn't exist on a fresh iOS install; without this the write fails silently.
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(macs).write(to: url, options: .atomic)
+    }
     private static var url: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("macs.json")
     }

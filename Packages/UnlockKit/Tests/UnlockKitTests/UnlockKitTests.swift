@@ -84,6 +84,17 @@ private struct Fixture {
     }
 }
 
+@Test func dismissVerifiesOnPhoneButIsNeverApprovable() throws {
+    let f = Fixture()
+    let env = try Envelope.seal(Challenge.make(macID: f.macID, deviceID: f.deviceID, action: .dismiss, now: f.now), signer: f.macKey)
+    #expect(try Verify.challenge(env, macKey: f.macKey.publicKey, macID: f.macID, deviceID: f.deviceID, now: f.now).action == .dismiss)
+    var replay = ReplayGuard()
+    #expect(throws: UnlockError.wrongMessageType) {
+        try Verify.approval(try f.approve(env), issued: env, macKey: f.macKey.publicKey,
+                            phoneApprovalKey: f.approvalKey.publicKey, guard: &replay, now: f.now)
+    }
+}
+
 @Test func lockCommandOnceOnly() throws {
     let f = Fixture(); let cmd = LockCommand.make(macID: f.macID, deviceID: f.deviceID, now: f.now)
     let env = try Envelope.seal(cmd, signer: f.presenceKey); var g = ReplayGuard()

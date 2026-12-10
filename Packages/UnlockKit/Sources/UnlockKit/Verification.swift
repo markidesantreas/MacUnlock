@@ -40,6 +40,7 @@ public enum Verify {
                                 now: Date = Date()) throws -> Approval {
         let a = try env.open(Approval.self, signedBy: phoneApprovalKey)
         let c = try issued.open(Challenge.self, signedBy: macKey)
+        guard c.action == .unlock else { throw UnlockError.wrongMessageType }
         guard a.macID == c.macID, a.deviceID == c.deviceID else { throw UnlockError.unexpectedParty }
         guard a.challengeDigest == Challenge.digest(of: issued) else { throw UnlockError.digestMismatch }
         try replay.accept(nonce: c.nonce, issuedAt: c.issuedAt, expiresAt: c.expiresAt, now: now)

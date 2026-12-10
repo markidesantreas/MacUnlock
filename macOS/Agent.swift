@@ -74,6 +74,15 @@ struct PairingSession {
     private func screenLocked() { audit.record("Screen locked"); if !holdAutoUnlock { issueChallengesIfLocked() } }
 
     private func screenUnlocked() {
+        // Unlocked some other way (typed password): tell phones holding a live request to drop it.
+        let now = Date()
+        let open = Set(pending.values.filter { ($0.envelope.expiryHint ?? .distantPast) > now }.map { $0.device })
+        if let identity {
+            for d in open {
+                if let env = try? Envelope.seal(Challenge.make(macID: identity.id, deviceID: d, action: .dismiss), signer: identity.key),
+                   let data = try? env.encoded() { ble.send(data) }
+            }
+        }
         pending.removeAll()
         if lockedOut { lockedOut = false; failures.removeAll(); audit.record("Manual login: challenges re-enabled"); refreshStatus() }
     }
@@ -140,7 +149,7 @@ struct PairingSession {
             autoUnlockArmedUntil = .distantPast   // one attempt per wake
             Task {
                 do { try await ScreenController.unlock(); audit.record("Auto-unlocked: \(d.name) is near") }
-                catch { fail("Auto-unlock failed: \(error)") }
+                catch { unlockFailed("Auto-unlock failed", error) }
             }
             return true
         }
@@ -258,7 +267,7 @@ struct PairingSession {
         guard a.approved else { audit.record("Unlock denied on \(dev.name)"); return }
         Task {
             do { try await ScreenController.unlock(); audit.record("Unlocked by \(dev.name)") }
-            catch { fail("Unlock failed: \(error)") }
+            catch { unlockFailed("Unlock failed", error) }
         }
     }
 
@@ -302,6 +311,12 @@ struct PairingSession {
     }
 
     /// After 5 failures in 5 minutes, stop issuing challenges until the next manual login.
+    /// A local problem (no Accessibility, no stored password, not locked) is not a sign of attack: record it, don't count it.
+    private func unlockFailed(_ what: String, _ error: Error) {
+        if error is ScreenController.UnlockFailure { audit.record("\(what) failed: \(error)"); refreshStatus() }
+        else { fail("\(what) failed: \(error)") }
+    }
+
     private func fail(_ text: String) {
         audit.record(text)
         let now = Date()

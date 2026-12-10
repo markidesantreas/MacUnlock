@@ -4,6 +4,7 @@ import UnlockKit
 import UserNotifications
 import LocalAuthentication
 import os
+import UIKit
 
 struct PendingApproval: Identifiable {
     var id: Data { envelope.signature }
@@ -13,10 +14,10 @@ struct PendingApproval: Identifiable {
 }
 
 struct PairingFlow {
-    enum Stage { case confirmCode, waitingForMac, done, failed }
+    enum Stage { case waitingForMac, done, failed }
     var qr: PairingQR
     var code: String
-    var stage = Stage.confirmCode
+    var stage = Stage.waitingForMac
     var message: String?
 }
 
@@ -70,6 +71,11 @@ struct PairingFlow {
         for mac in macs {
             guard let key = try? P256.Signing.PublicKey(rawRepresentation: mac.macKey),
                   let c = try? Verify.challenge(env, macKey: key, macID: mac.id, deviceID: deviceID) else { continue }
+            if c.action == .dismiss {
+                if pending?.mac.id == mac.id { pending = nil }
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["unlock"])
+                return
+            }
             guard c.action == .unlock else { return }
             pending = PendingApproval(mac: mac, challenge: c, envelope: env)
             notify(mac: mac, envelope: env)
@@ -87,16 +93,30 @@ struct PairingFlow {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "unlock", content: content, trigger: nil))
     }
 
-    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [] }
+    // Completion-handler versions on purpose: with the async ones iOS finishes the call off the main thread
+    // and UIKit crashes ("Call must be made on main thread").
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
+                                            withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([])
+    }
 
-    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse,
+                                            withCompletionHandler done: @escaping () -> Void) {
         let action = r.actionIdentifier
         let b64 = r.notification.request.content.userInfo["env"] as? String
-        await MainActor.run {
-            guard let b64, let d = Data(base64Encoded: b64), let env = try? Envelope.decode(d) else { return }
-            if action == "deny" { pending = nil; return }
-            handleChallenge(env)   // re-verifies signature, parties and expiry before showing anything
-            if action == "approve" || action == UNNotificationDefaultActionIdentifier { Task { await approve() } }
+        done()
+        Task { @MainActor in self.handleResponse(action: action, b64: b64) }
+    }
+
+    private func handleResponse(action: String, b64: String?) {
+        guard let b64, let d = Data(base64Encoded: b64), let env = try? Envelope.decode(d) else { return }
+        if action == "deny" { pending = nil; return }
+        handleChallenge(env)   // re-verifies signature, parties and expiry before showing anything
+        guard action == "approve" || action == UNNotificationDefaultActionIdentifier else { return }
+        Task {
+            // The tap arrives before the app is foreground; Face ID is refused until it is.
+            for _ in 0..<50 where UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(100)) }
+            await approve()
         }
     }
 
@@ -107,7 +127,7 @@ struct PairingFlow {
         guard Date() < p.challenge.expiresAt else { pending = nil; error = "That request expired."; return }
         do {
             let a = Approval(macID: p.mac.id, deviceID: deviceID, challengeDigest: Challenge.digest(of: p.envelope), approved: true)
-            let key = try PhoneKeys.approval(reason: "Unlock \(p.mac.name)")
+            let key = try await PhoneKeys.approvalAfterFaceID(reason: "Unlock \(p.mac.name)")
             let env = try await Task.detached { try Envelope.seal(a, signer: key) }.value   // Face ID prompt happens here
             pending = nil
             markFaceID()
@@ -158,7 +178,7 @@ struct PairingFlow {
     }
 
     private func send(_ env: Envelope) throws {
-        guard ble.send(try env.encoded()) else { throw KeyError(description: "Not connected to a Mac.") }
+        guard ble.send(try env.encoded()) else { throw KeyError(description: "Not connected to a Mac (\(ble.stateText)).") }
     }
 
     func remove(_ mac: PairedMac) {
@@ -176,11 +196,12 @@ struct PairingFlow {
                                                 approvalKey: try PhoneKeys.approval(reason: "Pair").publicKey,
                                                 presenceKey: try PhoneKeys.presence().publicKey, token: qr.token)
             pairing = PairingFlow(qr: qr, code: code)
+            sendPairingRequest()
         } catch { self.error = "Pairing failed: \(error)" }
     }
 
-    /// The user confirmed the codes match on both screens.
-    func confirmPairing() {
+    /// Sent right after the scan so the Mac can show its code; the user compares the codes on the Mac.
+    private func sendPairingRequest() {
         guard var f = pairing else { return }
         do {
             let env = try Pairing.makeRequest(macID: f.qr.macID, deviceID: deviceID, token: f.qr.token,
@@ -199,7 +220,7 @@ struct PairingFlow {
         if r.accepted {
             macs.removeAll { $0.id == f.qr.macID }
             macs.append(PairedMac(id: f.qr.macID, name: f.qr.macName, macKey: f.qr.macKey))
-            try? PairedMac.save(macs)
+            do { try PairedMac.save(macs) } catch { self.error = "Couldn't save the pairing: \(error)" }
             f.stage = .done
         } else { f.stage = .failed; f.message = "The Mac cancelled pairing." }
         pairing = f

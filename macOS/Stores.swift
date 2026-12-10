@@ -18,19 +18,19 @@ struct KeychainError: Error, CustomStringConvertible {
     var description: String { "Keychain error \(status)" }
 }
 
-/// Generic-password items in the data-protection keychain, this device only.
+/// Generic-password items in the login keychain. The data-protection keychain needs a restricted entitlement
+/// that a free Personal Team does not get (error -34018), so see D23.
 enum Keychain {
     private static func query(_ service: String, _ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-         kSecAttrAccount as String: account, kSecUseDataProtectionKeychain as String: true]
+         kSecAttrAccount as String: account]
     }
 
     static func set(_ data: Data, service: String, account: String) throws {
         SecItemDelete(query(service, account) as CFDictionary)
         var q = query(service, account)
         q[kSecValueData as String] = data
-        // Readable while the screen is locked, but only after the first login since boot (spike S3 verifies this).
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        // Login keychain stays unlocked while the screen is locked; spike S3 verifies reads at the lock screen.
         let status = SecItemAdd(q as CFDictionary, nil)
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }

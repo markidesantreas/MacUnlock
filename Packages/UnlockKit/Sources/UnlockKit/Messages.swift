@@ -7,7 +7,8 @@ public enum MessageType: UInt8, Codable, Sendable {
     case challenge = 1, approval, lockCommand, pairingRequest, pairingResponse, unlockRequest, presenceReport
 }
 
-public enum Action: String, Codable, Sendable { case unlock, lock }
+/// `dismiss`: the Mac was unlocked another way; the phone drops its card/notification. Never approvable.
+public enum Action: String, Codable, Sendable { case unlock, lock, dismiss }
 
 public protocol WireMessage: Codable, Equatable, Sendable {
     static var type: MessageType { get }

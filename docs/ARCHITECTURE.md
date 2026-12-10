@@ -34,7 +34,7 @@ macUnlock/
 | Phone approval key (P-256) | iPhone Secure Enclave | `.privateKeyUsage` + `.biometryCurrentSet` (Face ID needed for every use; invalidated if enrolled faces change) | Signing unlock / admin approvals |
 | Phone presence key (P-256) | iPhone Secure Enclave | `.privateKeyUsage`, accessible only while the phone is unlocked (`WhenUnlockedThisDeviceOnly`) | Signing lock commands, presence reports and auto-unlock (only when the user enabled it) |
 | Mac identity key (P-256) | Mac Secure Enclave | `.privateKeyUsage` | Signing challenges so the phone knows a request really comes from its paired Mac |
-| Mac user password | Mac Keychain (data-protection keychain, this device only) | Readable only by the Mac agent | Unlocking the screen |
+| Mac user password | Mac login Keychain (see D23) | Readable only by the Mac agent | Unlocking the screen |
 
 ### Pairing flow (once, in person)
 1. Mac menu-bar app → "Pair new device". Mac creates a one-time pairing token and shows a QR code containing: Mac ID, Mac public key, pairing token, service UUID.

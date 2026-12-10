@@ -73,3 +73,10 @@ Off by default and only available while auto-lock is on (so the Mac re-locks whe
 ## D22 — Distances are dBm thresholds with a hysteresis band, set by calibration (2026-12-09)
 Defaults: near -65 dBm, away -80 dBm. The calibration window measures "at desk" and "where it should lock" for 8 s each, then sets away = a quarter of the way from the far reading to the desk reading and near at least 6 dB above it. Needs at least 15 dB of difference.
 - Risk: iOS suspends timers in the background, so signed readings may stop when the app is not running. Treated as "no reading", not "away".
+
+## D23 — Mac uses the login keychain, not the data-protection keychain (2026-12-10)
+First device run failed with `-34018` (missing entitlement): the data-protection keychain needs a restricted entitlement a free Personal Team does not provide. The Mac agent now stores the password and the Secure Enclave key blob in the login keychain. It is protected by the user's login, and the item is tied to the app's code signature, so after a rebuild macOS may ask once to allow access (choose Always Allow). The password still never leaves the Mac. The `AfterFirstUnlockThisDeviceOnly` attribute no longer applies.
+- Revisit: with a paid account, move back to the data-protection keychain. Spike S3 must confirm reads work while the screen is locked.
+
+## D24 — "Dismiss" is a Mac-signed challenge with action `dismiss` (2026-12-10)
+When the Mac is unlocked another way (typed password), it sends each phone holding a live request a challenge with `action: .dismiss`, signed and verified like any challenge. The phone drops its card and notification. It is never approvable: `Verify.approval` rejects approvals for any challenge whose action isn't `unlock`, and the Mac never keeps it as pending. A replayed dismiss can only clear a card, so it needs no replay guard. Chosen over a new message type to reuse the existing signature, party and expiry checks.
