@@ -81,5 +81,14 @@ Record the results in DECISIONS.md.
 - [ ] Passphrase factor end to end
 - [ ] Remote unlock off by default, per-Mac toggle
 
+## Milestone G — Garmin watch unlock (planned, D30, docs/GARMIN.md)
+- [ ] Spikes G1–G5: fēnix 8 connects to the Mac peripheral, write sizes, ECDH/HMAC match CryptoKit, passcode closes the app on removal, storage over USB
+- [ ] UnlockKit: watch message codec, pairing derivation, `Verify.garminProof`, 8-hour window rule, known-answer tests
+- [ ] Mac: watch characteristic and pairing advert in `BLEPeripheral`
+- [ ] Mac: "Pair Garmin watch" window with the 6-digit code; watch in the device list
+- [ ] Mac: challenge/proof handling, lockout, 8 h rule, audit entries
+- [ ] Watch app (`garmin/macUnlock/`): pair, unlock/lock
+- [ ] Device test scenarios in TESTING.md
+
 ## Later / paid version
 - Touch ID testing, Apple Watch, multiple-user Macs, notarized installer, privacy policy, security review.

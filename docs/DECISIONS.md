@@ -98,3 +98,9 @@ After long inactivity macOS put the Mac into system sleep (power log: "Entering 
 
 ## D29 — Milestones 3 and 4 are skipped for now (2026-12-10)
 Admin prompts (M3: authorization plugin, PAM) and remote lock/unlock (M4: relay, passphrase) are on hold. Focus stays on finishing and polishing M1–M2 on devices. Their tasks stay in ROADMAP.md, unticked, to pick up later.
+
+## D30 — Garmin watch as a phone-free unlock key (proposed, 2026-12-10)
+Plan in docs/GARMIN.md. A Connect IQ app on a fēnix 8 pairs with and unlocks the Mac on its own, without the phone. Garmin offers ECDH and HMAC but no signing and no secure key storage, so the watch proves itself with HMAC over a secret agreed at pairing (6-digit code compared on both screens). No app PIN: while you wear the watch, Garmin's own passcode with wrist detection (which must be on) is the second factor. The Mac only accepts the watch when it is near, within 8 h of the last password (or phone) unlock, never before the first password after a restart, and locks the watch out after 5 bad proofs. Watch unlocks never extend the 8 h.
+- Weaker than phone approval (Secure Enclave + Face ID): the secret sits in ordinary watch storage, and a copy of it works next to the locked Mac whenever an 8 h window is open, until the watch is removed and re-paired. Accepted for convenience; the window keeps a lost watch or copied key useless outside working hours and after restarts.
+- Health metrics are not used to identify the wearer: apps only see processed values that many people share.
+- Adds a second toolchain (Monkey C, Connect IQ SDK) for the watch app only, in `garmin/macUnlock/`. The Mac and UnlockKit stay Apple frameworks only.

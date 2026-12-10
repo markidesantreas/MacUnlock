@@ -20,3 +20,8 @@ Package.resolved
 *.p12
 *.mobileprovision
 .env
+
+# Garmin Connect IQ
+garmin/macUnlock/bin/
+*.der
+*.pem

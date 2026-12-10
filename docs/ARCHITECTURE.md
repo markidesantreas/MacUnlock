@@ -7,6 +7,7 @@ macUnlock/
 ├── MacUnlock.xcodeproj
 ├── iOS/            iPhone/iPad app (SwiftUI)
 ├── macOS/          Mac menu-bar agent (SwiftUI, MenuBarExtra)
+├── garmin/         Garmin Connect IQ watch app (garmin/macUnlock), Monkey C — see docs/GARMIN.md
 └── Packages/
     └── UnlockKit/  Shared Swift package: message types, crypto, pairing logic, tests
 ```
@@ -15,6 +16,7 @@ macUnlock/
 |---|---|
 | **iOS app** | Pairing (QR scan), Bluetooth central, receives requests, shows notifications, runs Face ID, signs approvals with its Secure Enclave key, settings per Mac |
 | **Mac agent** | Menu-bar app, launched at login. Bluetooth peripheral, detects lock/wake, issues challenges, verifies signatures, stores the user's password in the Keychain, performs unlock/lock, audit log |
+| **Garmin watch app** (planned) | Bluetooth central, ECDH pairing with a 6-digit code, HMAC proofs for unlock/lock; relies on Garmin's wrist-off passcode, no PIN of its own (docs/GARMIN.md, D30) |
 | **UnlockKit** | Platform-independent code: message encoding, signing/verification helpers, pairing state machine, replay protection. Unit-tested on the Mac without devices |
 
 ## Transport: Bluetooth LE
@@ -97,3 +99,11 @@ Needs a relay because Mac and phone may not be on the same network. Options to e
 
 ## Passphrase factor
 The passphrase is never stored. During setup, the phone derives a key from it (PBKDF2 / Argon2-style, high cost) and the Mac stores only a verifier. When the passphrase is required, the phone includes a proof derived from the passphrase and the challenge nonce in the signed response.
+
+## Garmin watch (planned, D30)
+Phone-free second key; full plan in docs/GARMIN.md. Mac changes:
+- `BLEPeripheral`: a characteristic the watch's Connect IQ profile can register; pairing flag in the advertisement.
+- `Agent`: watch device kind, Mac-issued challenge → HMAC proof (keyed with the pairing secret kept in the Keychain), per-watch 5-try lockout.
+- 8-hour rule: the agent keeps, in memory only, the time of the last unlock it did not perform (password/Touch ID) or approved by the phone. The watch is accepted only within the set window (4/8/24 h) after it; watch unlocks don't move it, and a restart clears it.
+- Menu: "Pair Garmin watch" window showing the 6-digit code to compare; watch listed with the paired devices; "Accept the watch for" setting and "watch accepted until HH:MM".
+- UnlockKit: binary codec for the watch messages, shared-secret and code derivation, `Verify.garminProof`, the window rule as a pure function, with known-answer tests shared with the watch app.

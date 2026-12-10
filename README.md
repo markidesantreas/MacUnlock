@@ -15,9 +15,10 @@ Personal project for now; a paid version may be evaluated later.
 | [docs/SETUP.md](docs/SETUP.md) | Creating the Xcode project and running on devices |
 | [docs/TESTING.md](docs/TESTING.md) | Device test scenarios, results and issue list |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | What changed, by date and commit |
+| [docs/GARMIN.md](docs/GARMIN.md) | Plan: unlock from a Garmin watch without the phone |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | What it takes to publish the apps officially |
 | [CLAUDE.md](CLAUDE.md) | Conventions for coding sessions with Claude |
 
 ## Status
 
-Milestones 1 and 2 run on devices: unlock from the phone, notifications, lock, auto-lock and unlocking after long idle pass (see docs/TESTING.md). Milestones 3 and 4 are skipped for now. Next: the remaining M2 tests (T21–T25) and the new UI checks (T28–T36). Changes by date are in docs/CHANGELOG.md.
+Milestones 1 and 2 run on devices: unlock from the phone, notifications, lock, auto-lock and unlocking after long idle pass (see docs/TESTING.md). Milestones 3 and 4 are skipped for now. Next: the remaining M2 tests (T21–T25) and the new UI checks (T28–T36). Planned next: Garmin watch unlock (docs/GARMIN.md). Changes by date are in docs/CHANGELOG.md.
