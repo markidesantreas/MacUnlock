@@ -108,10 +108,19 @@ module Proto {
         return (n % 1000000l).toNumber().format("%06d");
     }
 
-    function proofMac(secret as ByteArray, challenge as ByteArray, rssi as Number) as ByteArray {
-        var r = new [1]b;
-        r[0] = rssi & 0xFF;
-        return hmac(secret, join([challenge, r]));
+    // The bytes signed after the challenge, and sent in the proof: rssi, then wornSince (u32 big-endian).
+    function proofTail(rssi as Number, wornSince as Number) as ByteArray {
+        var b = new [5]b;
+        b[0] = rssi & 0xFF;
+        b[1] = (wornSince >> 24) & 0xFF;
+        b[2] = (wornSince >> 16) & 0xFF;
+        b[3] = (wornSince >> 8) & 0xFF;
+        b[4] = wornSince & 0xFF;
+        return b;
+    }
+
+    function proofMac(secret as ByteArray, challenge as ByteArray, rssi as Number, wornSince as Number) as ByteArray {
+        return hmac(secret, join([challenge, proofTail(rssi, wornSince)]));
     }
 
     function pairedTag(secret as ByteArray) as ByteArray {

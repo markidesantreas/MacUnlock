@@ -1,4 +1,5 @@
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.WatchUi;
 
 class MainDelegate extends WatchUi.BehaviorDelegate {
@@ -9,9 +10,27 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
         _session = session;
     }
 
+    // START and the on-screen button do the same thing: Lock if the Mac is known to be unlocked, otherwise Unlock.
+    function press() as Void {
+        if (_session.isBusy()) { return; }
+        _session.start(_session.macLocked == false ? Session.MODE_LOCK : Session.MODE_UNLOCK);
+    }
+
     function onSelect() as Boolean {
-        _session.start(Session.MODE_UNLOCK);
+        press();
         return true;
+    }
+
+    // Only the bottom half is the button; taps on the status half do nothing.
+    function onTap(evt as WatchUi.ClickEvent) as Boolean {
+        var xy = evt.getCoordinates();
+        if (xy[1] > System.getDeviceSettings().screenHeight / 2) { press(); }
+        return true;
+    }
+
+    // A short UP press opens the menu too (holding UP still works).
+    function onPreviousPage() as Boolean {
+        return onMenu();
     }
 
     function onMenu() as Boolean {

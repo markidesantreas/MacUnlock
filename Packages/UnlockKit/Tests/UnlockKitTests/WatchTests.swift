@@ -23,7 +23,7 @@ private enum KAT {
     static let code = "392736"   // hash prefix c6263520 > Int32.max: catches signed overflow on the watch
     static let pairedTag = "da6f9e61c4ab80f6990688f7763989be0d64a63fc9d7bc12365239517397e6c0"
     static let challenge = Watch.Challenge(macID: macID, watchID: watchID, action: .unlock, nonce: Data(0xC0...0xCF), expiresAt: 1_800_000_015)
-    static let proofMac = "2fd076a88e02d3c1003407a0fd200afb125e3c614267617f79518ddc792ae80a"   // rssi -58
+    static let proofMac = "60d9903c44d788806aa4c8cab0891fd6013f22187f7ad2142e2eaf15e416a447"   // rssi -58, wornSince 1_799_990_000
     static func macKey() throws -> P256.KeyAgreement.PrivateKey { try .init(rawRepresentation: Data(macPriv.reversed())) }
     static func watchKey() throws -> P256.KeyAgreement.PrivateKey { try .init(rawRepresentation: Data(watchPriv.reversed())) }
 }
@@ -42,7 +42,7 @@ private enum KAT {
     #expect(hex(r.secret) == KAT.secret)
     #expect(r.code == KAT.code)
     #expect(hex(Watch.pairedTag(secret: r.secret)) == KAT.pairedTag)
-    let p = Watch.Proof.make(challenge: KAT.challenge.encoded, rssi: -58, watchID: KAT.watchID, secret: r.secret)
+    let p = Watch.Proof.make(challenge: KAT.challenge.encoded, rssi: -58, wornSince: 1_799_990_000, watchID: KAT.watchID, secret: r.secret)
     #expect(hex(p.mac) == KAT.proofMac)
 }
 
@@ -76,18 +76,20 @@ private struct WatchFixture {
 
 @Test func watchProofAcceptedAndReportsRSSI() throws {
     let f = WatchFixture(), issued = f.issued
-    let proof = Watch.Proof.make(challenge: issued, rssi: -58, watchID: f.watchID, secret: f.secret).encoded
+    let proof = Watch.Proof.make(challenge: issued, rssi: -58, wornSince: 1_799_990_000, watchID: f.watchID, secret: f.secret).encoded
     let p = try Verify.watchProof(proof, issued: issued, secret: f.secret, now: f.now)
     #expect(p.rssi == -58)
 }
 
 @Test func watchProofRejectsWrongSecretTamperingExpiryAndOtherWatch() throws {
     let f = WatchFixture(), issued = f.issued
-    let good = Watch.Proof.make(challenge: issued, rssi: -60, watchID: f.watchID, secret: f.secret)
-    let wrongKey = Watch.Proof.make(challenge: issued, rssi: -60, watchID: f.watchID, secret: Data(repeating: 1, count: 32)).encoded
+    let good = Watch.Proof.make(challenge: issued, rssi: -60, wornSince: 1_799_990_000, watchID: f.watchID, secret: f.secret)
+    let wrongKey = Watch.Proof.make(challenge: issued, rssi: -60, wornSince: 1_799_990_000, watchID: f.watchID, secret: Data(repeating: 1, count: 32)).encoded
     #expect(throws: UnlockError.badSignature) { try Verify.watchProof(wrongKey, issued: issued, secret: f.secret, now: f.now) }
     var louder = good; louder.rssi = -40   // a relay can't raise the reported signal
     #expect(throws: UnlockError.badSignature) { try Verify.watchProof(louder.encoded, issued: issued, secret: f.secret, now: f.now) }
+    var earlier = good; earlier.wornSince = 1   // nor move the time the watch went on the wrist
+    #expect(throws: UnlockError.badSignature) { try Verify.watchProof(earlier.encoded, issued: issued, secret: f.secret, now: f.now) }
     #expect(throws: UnlockError.expired) {
         try Verify.watchProof(good.encoded, issued: issued, secret: f.secret, now: f.now.addingTimeInterval(Watch.challengeLifetime + 1))
     }
@@ -118,4 +120,12 @@ private struct WatchFixture {
     #expect(!WatchPolicy.windowOpen(lastPasswordUnlock: now.addingTimeInterval(-eight), window: eight, now: now))
     #expect(!WatchPolicy.windowOpen(lastPasswordUnlock: nil, window: eight, now: now))   // after a restart
     #expect(!WatchPolicy.windowOpen(lastPasswordUnlock: now.addingTimeInterval(3600), window: eight, now: now))  // clock in the future
+}
+
+@Test func watchMustStayOnWristSincePassword() {
+    let typed = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(WatchPolicy.wornSincePassword(lastPasswordUnlock: typed, wornSince: 1_799_000_000))       // worn before, kept on
+    #expect(WatchPolicy.wornSincePassword(lastPasswordUnlock: typed, wornSince: 1_800_000_030))       // clocks 30 s apart
+    #expect(!WatchPolicy.wornSincePassword(lastPasswordUnlock: typed, wornSince: 1_800_000_600))      // taken off and put back on later
+    #expect(!WatchPolicy.wornSincePassword(lastPasswordUnlock: nil, wornSince: 1_799_000_000))
 }

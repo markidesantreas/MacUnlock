@@ -16,6 +16,7 @@ public enum Watch {
     /// Shown on the watch. Unauthenticated (display only): a forged result can only show the wrong text.
     public enum Result: UInt8, Sendable {
         case unlocked = 0, locked, passwordNeeded, rejected, lockedOut, tooFar, notLocked, failed, unknownWatch
+        case takenOff   // the watch came off the wrist after the last password unlock (D32)
     }
 
     public enum WatchAction: UInt8, Sendable { case unlock = 1, lock = 2 }
@@ -67,23 +68,31 @@ public enum Watch {
         }
     }
 
-    /// Watch -> Mac. `mac = HMAC(secret, challenge frame || rssi byte)`. RSSI is what the watch measured
-    /// from the Mac's advertisement; the Mac can't measure a central's signal itself (D31).
+    /// Watch -> Mac. `mac = HMAC(secret, challenge frame || rssi || wornSince)`. RSSI is what the watch measured
+    /// from the Mac's advertisement; the Mac can't measure a central's signal itself (D31). `wornSince` (Unix seconds)
+    /// is when the watch's heart-rate history last shows it going onto a wrist (D32).
     public struct Proof: Equatable, Sendable {
         public var watchID: UUID
         public var rssi: Int8
+        public var wornSince: UInt32
         public var mac: Data
-        public init(watchID: UUID, rssi: Int8, mac: Data) { self.watchID = watchID; self.rssi = rssi; self.mac = mac }
-        public var encoded: Data { header(.proof) + bytes(watchID) + Data([UInt8(bitPattern: rssi)]) + mac }
+        public init(watchID: UUID, rssi: Int8, wornSince: UInt32, mac: Data) {
+            self.watchID = watchID; self.rssi = rssi; self.wornSince = wornSince; self.mac = mac
+        }
+        public var encoded: Data { header(.proof) + bytes(watchID) + Self.tail(rssi, wornSince) + mac }
         public init(_ frame: Data) throws {
-            let f = try body(frame, .proof, count: 49)
-            watchID = uuid(f.prefix(16)); rssi = Int8(bitPattern: f[16]); mac = Data(f.suffix(32))
+            let f = try body(frame, .proof, count: 53)
+            watchID = uuid(f.prefix(16)); rssi = Int8(bitPattern: f[16])
+            wornSince = f.dropFirst(17).prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+            mac = Data(f.suffix(32))
         }
-        public static func make(challenge: Data, rssi: Int8, watchID: UUID, secret: Data) -> Proof {
-            Proof(watchID: watchID, rssi: rssi, mac: authCode(challenge: challenge, rssi: rssi, secret: secret))
+        public static func make(challenge: Data, rssi: Int8, wornSince: UInt32, watchID: UUID, secret: Data) -> Proof {
+            Proof(watchID: watchID, rssi: rssi, wornSince: wornSince,
+                  mac: Data(HMAC<SHA256>.authenticationCode(for: challenge + tail(rssi, wornSince), using: SymmetricKey(data: secret))))
         }
-        static func authCode(challenge: Data, rssi: Int8, secret: Data) -> Data {
-            Data(HMAC<SHA256>.authenticationCode(for: challenge + Data([UInt8(bitPattern: rssi)]), using: SymmetricKey(data: secret)))
+        /// The signed bytes after the challenge: rssi, then wornSince big-endian.
+        static func tail(_ rssi: Int8, _ wornSince: UInt32) -> Data {
+            Data([UInt8(bitPattern: rssi)]) + withUnsafeBytes(of: wornSince.bigEndian) { Data($0) }
         }
     }
 
@@ -177,6 +186,13 @@ public enum WatchPolicy {
         guard let last = lastPasswordUnlock, last <= now.addingTimeInterval(ReplayGuard.clockSkew) else { return false }
         return now.timeIntervalSince(last) < window
     }
+
+    /// The watch must have stayed on the wrist since the password was typed (D32): its last heart-rate gap ended
+    /// before `lastPasswordUnlock`. 60 s allows for the watch and Mac clocks differing.
+    public static func wornSincePassword(lastPasswordUnlock: Date?, wornSince: UInt32) -> Bool {
+        guard let last = lastPasswordUnlock else { return false }
+        return last.timeIntervalSince1970 + 60 >= Double(wornSince)
+    }
 }
 
 public extension Verify {
@@ -187,7 +203,7 @@ public extension Verify {
         let c = try Watch.Challenge(issued)
         guard p.watchID == c.watchID else { throw UnlockError.unexpectedParty }
         guard now.timeIntervalSince1970 < Double(c.expiresAt) else { throw UnlockError.expired }
-        guard HMAC<SHA256>.isValidAuthenticationCode(p.mac, authenticating: Data(issued) + Data([UInt8(bitPattern: p.rssi)]),
+        guard HMAC<SHA256>.isValidAuthenticationCode(p.mac, authenticating: Data(issued) + Watch.Proof.tail(p.rssi, p.wornSince),
                                                      using: SymmetricKey(data: secret))
         else { throw UnlockError.badSignature }
         return p

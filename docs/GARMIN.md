@@ -3,16 +3,16 @@
 Status: **working on the fēnix 8** (2026-12-10): pairing and unlock pass (T40, T41, T43); other device tests pending. Decisions: D30, D31. Target device: Garmin fēnix 8 47/51mm (`fenix847mm`).
 
 ## Goal
-Open an app on the watch you are wearing and the Mac unlocks. **The phone app plays no part:** pairing and unlocking happen only between the watch and the Mac, and the watch is accepted on its own whether or not the phone is around. Having the watch alone must not be enough: it has to be on your wrist and unlocked with Garmin's own passcode.
+Open an app on the watch you are wearing and the Mac unlocks. **The phone app plays no part:** pairing and unlocking happen only between the watch and the Mac, and the watch is accepted on its own whether or not the phone is around. Having the watch alone must not be enough: it has to be on your wrist now, and must have stayed on it since you last typed the Mac password (D32).
 
 ## What Garmin allows (Connect IQ)
 | Need | Connect IQ support | Effect on the design |
 |---|---|---|
 | Bluetooth to the Mac | `Toybox.BluetoothLowEnergy`, **central role only** (no GATT server). Profiles are registered up front; forum reports suggest a limit of 3. | The Mac stays the peripheral, as it is today. The watch registers one MacUnlock profile. |
 | Crypto | `Toybox.Cryptography` (API 3.0+): P-256 **ECDH** (`KeyPair`, `KeyAgreement`), SHA-256, **HMAC**, AES, CMAC. **No signing (ECDSA).** | The watch proves itself with HMAC over a shared secret agreed once at pairing, not with signatures. |
-| Key storage | `Application.Storage`: ordinary app storage, **no secure hardware** | Weaker than the Secure Enclave. The watch passcode and the 8-hour rule limit the damage (see "Threats"). |
+| Key storage | `Application.Storage`: ordinary app storage, **no secure hardware** | Weaker than the Secure Enclave. The wear check and the 8-hour rule limit the damage (see "Threats"). |
 | Running time | A watch app only runs while it is open | Fits "open the app to unlock". **It cannot drive proximity auto-lock.** |
-| Wrist state | No official API for apps. Garmin's own passcode handles it: taking the watch off locks it and closes Connect IQ apps. | The app relies on the passcode and needs no PIN of its own. |
+| Wrist state | No official API. Current heart rate (`Activity.getActivityInfo().currentHeartRate`) and heart-rate history (`SensorHistory`, one sample a minute, ~6 h on the fēnix 8) | The app refuses when no heart rate is read, and reports when the watch last went onto a wrist (D32). |
 | Install | Load the `.prg` from the Connect IQ SDK over USB | No store review is needed for personal use. |
 
 ## Why health metrics are not used for identity
@@ -21,7 +21,8 @@ Apps only see processed values (heart rate, heart-rate variability, SpO2, stress
 ## Security model
 **While you wear the watch, no PIN is asked by our app.** The factors are:
 1. **The watch's secret**, created at pairing and checked by HMAC on the Mac.
-2. **Garmin's watch passcode with wrist detection**, turned on by the owner (Settings → Security → Passcode on the fēnix 8). You type it when you put the watch on. Taking it off locks the watch and closes our app; a thief gets five tries. The app cannot check that this setting is on, so it is a setup rule.
+2. **Wear check (D32).** The watch app refuses to connect for an unlock when it reads no heart rate. With each proof it sends, signed, `wornSince`: when its heart-rate history last shows a gap (3+ minutes without a reading, or no samples for 5+ minutes). The Mac refuses ("Watch came off") unless the Mac password was typed after that time. So once the watch comes off, it is useless until you type the password again, even if someone else puts it on.
+3. **Optional: Garmin's watch passcode** (Settings → Security). Recommended, because it also covers short removals the history can't see; T46 showed nothing enforces it unless you set it up.
 
 The **Mac decides** whether to accept the watch. All must hold:
 - the Mac screen is locked;
@@ -43,7 +44,7 @@ The watch can only unlock the Mac **within 8 hours of the last time you typed th
 ### Threats
 | Threat | Mitigation | Remaining risk |
 |---|---|---|
-| Watch stolen | Garmin passcode on removal; the Mac's 8-hour rule; 5-try lockout | Someone who knows your watch passcode. |
+| Watch stolen | Wear check: the heart-rate gap means the Mac wants the password; 8-hour rule; optional Garmin passcode | A swap onto another wrist in under ~3 minutes, or one the history hasn't recorded yet (T51). |
 | Watch storage copied | The 8-hour rule; never after a restart | A copied key works next to your locked Mac whenever a window is open. No PIN slows it down. Remove and re-pair the watch to revoke it. Accepted (D30). |
 | Watch taken while unlocked on the wrist | It must also be near the Mac and within 8 hours | Same as an unlocked phone in someone's hand. |
 | Lockout by a stranger | The watchID travels in the clear, so anyone nearby can send 5 bad proofs | The watch is locked out until you type the Mac password. Nuisance only (D31). |
@@ -60,8 +61,8 @@ The watch can only unlock the Mac **within 8 hours of the last time you typed th
 |---|---|---|---|
 | `01` hello | watch → Mac | watchID(16), action(1: 1 unlock, 2 lock) | 19 |
 | `02` challenge | Mac → watch | macID(16), watchID(16), action(1), nonce(16), expiresAt(u32 BE, +15 s) | 55 |
-| `03` proof | watch → Mac | watchID(16), rssi(i8), HMAC(secret, challenge ‖ rssi)(32) | 51 |
-| `04` result | Mac → watch | code(1): unlocked, locked, password needed, rejected, locked out, too far, not locked, failed, unknown watch | 3 |
+| `03` proof | watch → Mac | watchID(16), rssi(i8), wornSince(u32 BE), HMAC(secret, challenge ‖ rssi ‖ wornSince)(32) | 55 |
+| `04` result | Mac → watch | code(1): unlocked, locked, password needed, rejected, locked out, too far, not locked, failed, unknown watch, watch came off | 3 |
 | `10` pair hello | watch → Mac | watchID(16), watch public key(64, Garmin format) | 82 |
 | `11` pair reply | Mac → watch | macID(16), Mac public key(64, Garmin format) | 82 |
 | `12` pair done | Mac → watch | HMAC(secret, "macunlock-garmin-paired")(32) | 34 |
@@ -77,17 +78,19 @@ The watch can only unlock the Mac **within 8 hours of the last time you typed th
 5. The Mac stores the secret in the Keychain (`com.macunlock.watch`) and the watch in `watches.json`, then sends pair done. The watch checks the tag and only then saves `secret`, `macID` and `watchID` (base64 in app storage). Cancel or a mismatch saves nothing.
 
 ### Unlock and lock
-1. Opening the app starts an unlock straight away (START repeats it; MENU → Lock Mac locks).
+1. Opening the app starts an unlock straight away, unless no heart rate is read ("Not on your wrist", nothing is sent).
+   The screen: status on the top half, one button on the bottom half (Unlock, or Lock once the Mac said it is unlocked). START does the same as the button; press UP for the menu (Unlock, Lock, Pair, Forget). Arcs at the edge mark START (blue) and UP (grey).
 2. Scan for the Mac → connect → subscribe → hello. The Mac answers a paired, not locked-out watch with a challenge.
 3. The watch checks the challenge names its Mac, itself and the action, and answers with the proof (including the signal strength it measured).
 4. The Mac takes the challenge out of its pending list (single use), checks the HMAC in constant time and the expiry. A bad proof counts toward the 5-in-a-row lockout.
-5. Lock: locks at once. Unlock: needs the screen locked, signal ≥ the watch near threshold (menu, default -75 dBm) and the 8-hour window open; then it types the stored password like the phone path does. The watch shows the result and vibrates.
+5. Lock: locks at once. Unlock: needs the screen locked, signal ≥ the watch near threshold (menu, default -75 dBm), the 8-hour window open and the watch worn since the password (`wornSince`); then it types the stored password like the phone path does. The watch shows the result and vibrates.
 6. Every step is shown on the watch (Scanning → Found Mac · dBm → Connected → Unlocking → result). That screen is the G1 check.
+7. After a result the watch stays connected for 1 minute, so the next action skips scan, connect and subscribe. Lock sends its hello at once. Unlock still scans first, only to get a fresh signal reading for the near check (a live link gives none); if that finds nothing in 4 s the watch shows "Reconnecting" and does a full run. Closing the app, any error, or a minute without an action ends the link.
 
 ## Where the code is
 - **UnlockKit** `Watch.swift`: frames, pairing maths (`Watch.MacPairing`), `Verify.watchProof`, `WatchPolicy.windowOpen`. Tests in `WatchTests.swift`, including known answers recorded from the simulator.
 - **Mac** `BLEPeripheral.swift` (watch service, keep advertising), `Agent.swift` (extension "Garmin watch": pairing, hello, proof, rules, lockout), `Stores.swift` (`PairedWatch`, `WatchStore`), `Settings.swift` (`watchWindow`), `MacUnlockAgentApp.swift` (Pair Garmin watch window, watches in the device list, "Accept the watch for").
-- **Watch** `garmin/macUnlock/source`: `Session.mc` (Bluetooth and the protocol), `Protocol.mc` (bytes, crypto, framing), `MainView.mc`, `MainDelegate.mc`, `WatchCryptoTests.mc`.
+- **Watch** `garmin/macUnlock/source`: `Session.mc` (Bluetooth and the protocol), `Protocol.mc` (bytes, crypto, framing), `Wear.mc` (heart-rate wear check), `MainView.mc`, `MainDelegate.mc`, `WatchCryptoTests.mc`.
 
 ## Build and run the watch app
 - Developer key: VS Code → "Monkey C: Generate a Developer Key", kept outside the repo. Always sign with the same key, or the app can't read its stored pairing.
@@ -100,5 +103,6 @@ The watch can only unlock the Mac **within 8 hours of the last time you typed th
 - **G1** The fēnix 8 connects to the Mac agent and gets notifications. **Done (T40):** works once the watch characteristics are in the main service (I27).
 - **G2** Write and notification sizes. **Done:** 20-byte frames work.
 - **G3** ECDH and HMAC match CryptoKit. **Done in the simulator (2026-12-10):** Garmin keys and secrets are little-endian; pairing secret, code, paired tag and proof all match the Swift known answers. Still worth one pairing on the real watch.
-- **G4** With the passcode on, taking the watch off closes the app and the watch asks for the passcode before the app can be opened again.
+- **G4** With the passcode on, taking the watch off closes the app and the watch asks for the passcode. *T46: no passcode was set up, so nothing happened; the wear check (D32) now covers removal.*
+- **G6** How fast does an off-wrist gap show up in the heart-rate history, and do normal dropouts while worn trigger it? (T51, T52)
 - **G5** Can watch app storage be read over USB while the watch is passcode-locked?

@@ -61,10 +61,18 @@ Before: Mac agent rebuilt from Xcode; watch app built with your developer key an
 | T43 | Unlock on open | Lock Mac, wait 10 s, open MacUnlock on the watch | Mac unlocks within ~3 s; watch "Unlocked"; audit "Unlocked by … (dBm)" | Pass (2026-12-10) |
 | T44 | Lock | Watch MENU → Lock Mac | Mac locks; watch "Locked" | |
 | T45 | Window not extended | Note "Watch accepted until" time; lock, unlock with the watch; then lock and type the password | Time unchanged after the watch unlock; moves after the password | |
-| T46 | G4: off the wrist | Take the watch off, try to open the app | Watch asks for its passcode first; a running app closes | |
+| T46 | G4: off the wrist | Take the watch off, try to open the app | Watch asks for its passcode first; a running app closes | Fail (2026-12-10): no passcode had been set up (I28). Covered by the wear check now (T51); passcode optional |
 | T47 | G5: storage over USB | Watch passcode-locked, connect USB | Note whether the watch's files can be browsed | |
 | T48 | Too far | Walk to where the Mac should lock, open the app | "Too far (… dBm)"; Mac stays locked. If T43 already said "Too far" at the desk, note the dBm and lower "Watch counts as near at" | |
 | T49 | Phone and watch together | Phone app connected to the Mac, then T43 | Watch still finds the Mac and unlocks | |
+| T51 | Wear check: taken off | Type the Mac password, then take the watch off for 5+ min, put it back on, lock the Mac, open the app | "Watch came off"; after typing the Mac password once, the watch unlocks again. Note how long it took after removal for this to start | Pass (2026-12-11); delay after removal not measured |
+| T52 | Wear check: no false alarms | Wear the watch normally for a few hours (incl. a workout), then T43 | Unlocks without asking for the password | |
+| T53 | Not on wrist | Take the watch off and open the app on the desk | "Not on your wrist" straight away; nothing is sent to the Mac | Pass (2026-12-11) |
+| T55 | Kept link: lock | Unlock, then press Lock within a minute | Goes straight to "Locking", no "Scanning"; quicker than the first action | Pass (2026-12-11) |
+| T56 | Kept link: unlock | Lock, then press Unlock within a minute | "Scanning" briefly, then "Unlocking" with no "Reconnecting" (if it shows "Reconnecting", scanning while connected doesn't work on the fēnix 8: tell me) | Pass (2026-12-11) |
+| T57 | Link ends | After an action, wait over a minute; separately, close the app with BACK right after an action | Mac log shows the watch unsubscribing after about a minute, and at once on BACK | Pass (2026-12-11) |
+| T58 | Kept link, watch off | Unlock, take the watch off, press Unlock within a minute | "Not on your wrist" | Pass (2026-12-11) |
+| T54 | New screen | Open the app | Status on top, Unlock button below; blue arc by START, grey arc by UP; tapping the button or pressing START does the same; after unlocking the button says Lock | Pass (2026-12-11) |
 | T50 | Forget | Watch MENU → Forget pairing, open app | "Not paired"; Mac unaffected (remove the watch there too) | |
 
 ## Issue list
@@ -98,3 +106,4 @@ Before: Mac agent rebuilt from Xcode; watch app built with your developer key an
 | I25 | Mac menu and Calibrate text truncated | Fixed (text wraps, windows grow). Verify with T36 |
 | I26 | Paired device always named "iPhone" | Fixed: device sends its name at pairing; rename in the menu. Verify with T31, T32 |
 | I27 | Watch write refused by macOS ("inactive session", ATT 242) after subscribing (T40) | Fixed: watch characteristics moved into the main service (agent quit and Mac Bluetooth toggled before the retest, so a stale Bluetooth database is not ruled out). T40 passes; iPad still works |
+| I28 | Watch didn't ask for its passcode after coming off the wrist (T46); D30 relies on it | No passcode was set up. Fixed differently: wear check (D32), verify with T51–T53 |

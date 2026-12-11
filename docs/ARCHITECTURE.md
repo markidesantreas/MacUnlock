@@ -16,7 +16,7 @@ macUnlock/
 |---|---|
 | **iOS app** | Pairing (QR scan), Bluetooth central, receives requests, shows notifications, runs Face ID, signs approvals with its Secure Enclave key, settings per Mac |
 | **Mac agent** | Menu-bar app, launched at login. Bluetooth peripheral, detects lock/wake, issues challenges, verifies signatures, stores the user's password in the Keychain, performs unlock/lock, audit log |
-| **Garmin watch app** | Bluetooth central, ECDH pairing with a 6-digit code, HMAC proofs for unlock/lock; relies on Garmin's wrist-off passcode, no PIN of its own (docs/GARMIN.md, D30) |
+| **Garmin watch app** | Bluetooth central, ECDH pairing with a 6-digit code, HMAC proofs for unlock/lock, heart-rate wear check; no PIN of its own (docs/GARMIN.md, D30, D32) |
 | **UnlockKit** | Platform-independent code: message encoding, signing/verification helpers, pairing state machine, replay protection. Unit-tested on the Mac without devices |
 
 ## Transport: Bluetooth LE
@@ -105,5 +105,6 @@ Phone-free second key; protocol and file list in docs/GARMIN.md.
 - `BLEPeripheral`: two watch characteristics in the main service (`watchRx` notify, `watchTx` write), routed separately from the phone's; keeps advertising while a phone is connected once a watch is paired.
 - `Agent` (extension "Garmin watch"): pairing (ECDH, 6-digit code, Mac password), hello → challenge → HMAC proof, per-watch 5-in-a-row lockout. Watches live in `watches.json` with the secret in the Keychain, apart from `devices`, so they never count for proximity, auto-lock or phone challenges.
 - 8-hour rule: `lastPasswordUnlock` in memory only. Set by any unlock not marked as a watch or auto-unlock, by agent start in an unlocked session, and by watch pairing. `WatchPolicy.windowOpen` decides.
+- Wear check (D32): the proof carries `wornSince` (end of the last heart-rate gap); the agent refuses with "watch came off" unless `lastPasswordUnlock` is no earlier (`WatchPolicy.wornSincePassword`).
 - Distance: the watch reports the signal it measured from the Mac's advertisement inside the HMAC; the Mac compares it with its own watch near threshold (default -75 dBm).
 - UnlockKit `Watch.swift`: binary frames, `Watch.MacPairing`, `Verify.watchProof`, `WatchPolicy`; known-answer tests shared with the watch app's own tests.

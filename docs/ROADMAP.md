@@ -93,7 +93,10 @@ Record the results in DECISIONS.md.
 - [x] Mac: challenge/proof handling, 5-in-a-row lockout, 8-hour rule and setting, audit entries
 - [x] Watch app (`garmin/macUnlock/`): pair, unlock on open, lock, forget; crypto tests pass in the simulator
 - [x] Device test scenarios in TESTING.md (T40–T47)
-- [ ] Owner: run T42, T44–T50 on the fēnix 8 (T40, T41, T43 pass)
+- [x] Wear check: refuse when not worn, Mac refuses after an off-wrist gap (D32)
+- [x] Watch screen: status half, button half, arcs by START and UP
+- [ ] Spike G6: how fast an off-wrist gap shows in the history (T51, T52)
+- [ ] Owner: run T42, T44, T45, T47–T54 on the fēnix 8 (T40, T41, T43 pass)
 
 ## Later / paid version
 - Touch ID testing, Apple Watch, multiple-user Macs, notarized installer, privacy policy, security review.

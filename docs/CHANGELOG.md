@@ -1,5 +1,9 @@
 # Changelog
 
+## Not yet committed
+- Garmin wear check (D32): the watch refuses when it reads no heart rate and signs when it last went onto a wrist; the Mac wants the password again after an off-wrist gap. New watch screen: status on top, Unlock/Lock button below, arcs by START and UP.
+- Garmin watch: heart-rate history read while scanning; UP press opens the menu; the Bluetooth link is kept for 1 minute after each action so the next one is quicker (closed when the app closes). Yellow laptop-and-lock launcher icon.
+
 ## 2026-12-10 (Garmin)
 - Garmin watch unlock (D30, D31, docs/GARMIN.md): UnlockKit watch protocol and tests; Mac watch service, Pair Garmin watch window, watch list and "Accept the watch for" setting; Connect IQ app for the fēnix 8 (pair, unlock on open, lock). Crypto checked against CryptoKit in the Connect IQ simulator. Pairing and unlock pass on the fēnix 8 after moving the watch characteristics into the main service (I27).
 

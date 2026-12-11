@@ -39,14 +39,15 @@
 
 ### G: Garmin watch unlock (D30, D31, docs/GARMIN.md)
 - **FRG.1** Pair a Garmin watch (fēnix 8) with the Mac without the phone: Mac password to start, 6-digit code confirmed on the Mac.
-- **FRG.2** Opening the watch app while wearing the (passcode-unlocked) watch and tapping Unlock unlocks a locked Mac with no further PIN; a Lock action locks it. The watch works on its own, with or without the phone.
+- **FRG.2** Opening the watch app while wearing the watch (or tapping Unlock) unlocks a locked Mac with no further PIN; a Lock action locks it. The watch works on its own, with or without the phone.
 - **FRG.3** The Mac accepts the watch only when it is near (signal measured by the watch) and within a set time (4/8/24 h, default 8 h) of the last password or phone unlock. Watch unlocks don't extend it; after a restart the password is needed once first.
 - **FRG.4** 5 wrong proofs lock out the watch until the Mac password is typed.
 - **FRG.5** Watch unlocks, failures and lockouts appear in the Mac audit log.
+- **FRG.6** An unworn watch doesn't unlock; after the watch has come off the wrist, the Mac needs its password typed once before the watch works again (D32).
 
 ## Approval factors
 - Face ID is the default factor.
-- Garmin watch: watch secret, with Garmin's wrist-off passcode turned on; no app PIN (D30).
+- Garmin watch: watch secret plus the wear check (worn now, and since the last password); no app PIN. Garmin's passcode recommended (D30, D32).
 - Optional app passphrase as a second factor, configurable per Mac. Mandatory for remote unlock.
 
 ## Non-functional requirements

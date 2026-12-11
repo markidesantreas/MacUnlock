@@ -42,8 +42,8 @@ module WatchCryptoTests {
     function proofMatchesTheMac(logger as Test.Logger) as Boolean {
         var secret = Proto.unhex("dfc84e0cfbbab8c8291c3aec6d8f014fa81dab9ce87dd16cc6496cdd435fbc45");
         var challenge = Proto.unhex("0102a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf01c0c1c2c3c4c5c6c7c8c9cacbcccdcecf6b49d20f");
-        Test.assertEqual(Proto.hex(Proto.proofMac(secret, challenge, -58)),
-                         "2fd076a88e02d3c1003407a0fd200afb125e3c614267617f79518ddc792ae80a");
+        Test.assertEqual(Proto.hex(Proto.proofMac(secret, challenge, -58, 1799990000)),
+                         "60d9903c44d788806aa4c8cab0891fd6013f22187f7ad2142e2eaf15e416a447");
         return true;
     }
 

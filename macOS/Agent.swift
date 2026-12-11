@@ -581,7 +581,8 @@ extension Agent {
         let refused: Watch.Result? =
             !LockMonitor.isLocked ? .notLocked :
             Double(proof.rssi) < settings.watchNearThreshold ? .tooFar :
-            !WatchPolicy.windowOpen(lastPasswordUnlock: lastPasswordUnlock, window: window) ? .passwordNeeded : nil
+            !WatchPolicy.windowOpen(lastPasswordUnlock: lastPasswordUnlock, window: window) ? .passwordNeeded :
+            !WatchPolicy.wornSincePassword(lastPasswordUnlock: lastPasswordUnlock, wornSince: proof.wornSince) ? .takenOff : nil
         if let refused {
             audit.record("\(w.name) unlock refused: \(refused) (\(proof.rssi) dBm)")
             ble.sendWatch(Watch.result(refused))

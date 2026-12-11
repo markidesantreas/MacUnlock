@@ -13,6 +13,8 @@ class Session extends BluetoothLowEnergy.BleDelegate {
 
     var status as String = "";
     var detail as String = "";
+    // What the Mac last told us: true locked, false unlocked, null unknown. Picks the button's label.
+    var macLocked as Boolean? = null;
 
     private const SERVICE = "6E1A0001-5B7C-4C1D-9A3E-0D6F2B8C4A10";        // advertised by the Mac; holds the watch characteristics too
     private const WATCH_RX = "6E1A0012-5B7C-4C1D-9A3E-0D6F2B8C4A10";       // Mac -> watch, notify
@@ -27,11 +29,18 @@ class Session extends BluetoothLowEnergy.BleDelegate {
     private var _device as BluetoothLowEnergy.Device?;
     private var _tx as BluetoothLowEnergy.Characteristic?;
     private var _rssi as Number = -127;
+    private var _wornSince as Number = 0;
     private var _outbox as Array<ByteArray> = [] as Array<ByteArray>;
     private var _writing as Boolean = false;
     private var _messageID as Number = 0;
     private var _reassembler as Reassembler = new Reassembler();
     private var _timer as Timer.Timer = new Timer.Timer();
+    // The link is kept for a minute after a run so the next action skips scan, connect and subscribe.
+    private const KEEP_MS = 60000;
+    private var _ready as Boolean = false;        // connected and subscribed
+    private var _refreshing as Boolean = false;   // reused link, scanning only for a fresh signal reading
+    private var _dropping as Boolean = false;     // fallback: waiting for the old link to close before connecting again
+    private var _idle as Timer.Timer = new Timer.Timer();
     // Pairing, memory only until the Mac confirms.
     private var _keyPair as Cryptography.KeyPair?;
     private var _newWatchID as ByteArray?;
@@ -58,6 +67,8 @@ class Session extends BluetoothLowEnergy.BleDelegate {
         }
     }
 
+    function isBusy() as Boolean { return _running; }
+
     static function isPaired() as Boolean {
         return Application.Storage.getValue("secret") != null;
     }
@@ -67,31 +78,92 @@ class Session extends BluetoothLowEnergy.BleDelegate {
         Application.Storage.deleteValue("secret");
         Application.Storage.deleteValue("macID");
         Application.Storage.deleteValue("watchID");
-        show("Pairing removed", "Menu → Pair with Mac");
+        show("Pairing removed", "UP: Pair with Mac");
     }
 
     function start(mode as Number) as Void {
-        stop();
+        if (_running || mode == MODE_PAIR) { stop(); }
+        _idle.stop();
         _mode = mode;
         if (mode != MODE_PAIR && !isPaired()) {
-            show("Not paired", "Menu → Pair with Mac");
+            show("Not paired", "UP: Pair with Mac");
+            return;
+        }
+        // Refuse before connecting: an unworn watch never unlocks (D32). Locking needs no check.
+        if (mode == MODE_UNLOCK && !Wear.onWristNow()) {
+            fail("Not on your wrist", "Put the watch on to unlock");
             return;
         }
         _running = true;
         _timer.start(method(:onTimeout), mode == MODE_PAIR ? 120000 : 20000, false);
-        if (_registered) { scan(); } else { show("Starting Bluetooth", ""); }
+        if (_ready && mode == MODE_LOCK) {
+            sendHello();
+        } else if (_ready) {
+            // The live link has no signal reading, and the Mac's near check needs a fresh one: scan for it.
+            // If scanning doesn't work while connected, drop the link and do a normal run after 4 s.
+            _refreshing = true;
+            scan();
+            _idle.start(method(:onRefreshTimeout), 4000, false);
+        } else {
+            if (_registered) { scan(); } else { show("Starting Bluetooth", ""); }
+        }
+        // Read the heart-rate history while the radio works; every reply arrives as a callback after this returns.
+        if (mode != MODE_PAIR) { _wornSince = Wear.wornSince(); }
+    }
+
+    function onRefreshTimeout() as Void {
+        if (!_running || !_refreshing) { return; }
+        _refreshing = false;
+        // Scan only after the old link has closed, or its late "disconnected" would end the new connection's run.
+        // Up to 1 s, in case no callback comes for a link we closed ourselves.
+        _dropping = true;
+        show("Reconnecting", "");
+        dropLink();
+        _idle.start(method(:onDropped), 1000, false);
+    }
+
+    function onDropped() as Void {
+        if (!_running || !_dropping) { return; }
+        _dropping = false;
+        _idle.stop();
+        scan();
+    }
+
+    // Link idle for KEEP_MS: let go of it.
+    function onIdle() as Void {
+        if (!_running) { stop(); }
+    }
+
+    private function dropLink() as Void {
+        if (_device != null) { BluetoothLowEnergy.unpairDevice(_device as BluetoothLowEnergy.Device); }
+        _device = null;
+        _tx = null;
+        _ready = false;
+    }
+
+    // Ends the run. Keeps the link for KEEP_MS when it works, so the next action is quicker.
+    private function endRun(keep as Boolean) as Void {
+        if (!keep || !_ready) { stop(); return; }
+        _running = false;
+        _refreshing = false;
+        _timer.stop();
+        BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
+        _outbox = [] as Array<ByteArray>;
+        _writing = false;
+        _reassembler = new Reassembler();
+        _idle.stop();
+        _idle.start(method(:onIdle), KEEP_MS, false);
     }
 
     // Ends the run and lets go of the Mac connection. Safe to call twice.
     function stop() as Void {
         _running = false;
+        _refreshing = false;
+        _dropping = false;
         _timer.stop();
+        _idle.stop();
         BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
-        if (_device != null) {
-            BluetoothLowEnergy.unpairDevice(_device as BluetoothLowEnergy.Device);
-            _device = null;
-        }
-        _tx = null;
+        dropLink();
         _outbox = [] as Array<ByteArray>;
         _writing = false;
         _reassembler = new Reassembler();
@@ -113,16 +185,17 @@ class Session extends BluetoothLowEnergy.BleDelegate {
         WatchUi.requestUpdate();
     }
 
-    private function fail(s as String, d as String) as Void {
-        stop();
-        show(s, d);
-        if (Attention has :vibrate) { Attention.vibrate([new Attention.VibeProfile(50, 150), new Attention.VibeProfile(0, 100), new Attention.VibeProfile(50, 150)]); }
-    }
+    private function fail(s as String, d as String) as Void { end(s, d, false, false); }
 
-    private function finish(s as String, d as String) as Void {
-        stop();
+    private function finish(s as String, d as String) as Void { end(s, d, true, true); }
+
+    // keep: the Mac answered, so the link works and can be reused.
+    private function end(s as String, d as String, ok as Boolean, keep as Boolean) as Void {
+        endRun(keep);
         show(s, d);
-        if (Attention has :vibrate) { Attention.vibrate([new Attention.VibeProfile(60, 250)]); }
+        if (!(Attention has :vibrate)) { return; }
+        Attention.vibrate(ok ? [new Attention.VibeProfile(60, 250)]
+                             : [new Attention.VibeProfile(50, 150), new Attention.VibeProfile(0, 100), new Attention.VibeProfile(50, 150)]);
     }
 
     // MARK: Bluetooth callbacks
@@ -134,12 +207,18 @@ class Session extends BluetoothLowEnergy.BleDelegate {
     }
 
     function onScanResults(results as BluetoothLowEnergy.Iterator) as Void {
-        if (!_running || _device != null) { return; }
+        if (!_running || (_device != null && !_refreshing)) { return; }
         for (var r = results.next() as BluetoothLowEnergy.ScanResult?; r != null; r = results.next() as BluetoothLowEnergy.ScanResult?) {
             if (advertises(r, _service)) {
                 _rssi = r.getRssi();
                 BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
-                show("Found Mac", _rssi + " dBm · connecting");
+                if (_refreshing) {
+                    _refreshing = false;
+                    _idle.stop();
+                    sendHello();
+                    return;
+                }
+                show("Found Mac", _rssi + " dBm, connecting");
                 try {
                     _device = BluetoothLowEnergy.pairDevice(r);
                 } catch (e) {
@@ -159,8 +238,12 @@ class Session extends BluetoothLowEnergy.BleDelegate {
     }
 
     function onConnectedStateChanged(device as BluetoothLowEnergy.Device, state as BluetoothLowEnergy.ConnectionState) as Void {
+        if (state != BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
+            if (_device == null) { if (_dropping) { onDropped(); } return; }   // a link we already let go of
+            if (_running) { fail("Disconnected", ""); } else { stop(); }   // e.g. the Mac went to sleep while idle
+            return;
+        }
         if (!_running) { return; }
-        if (state != BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) { fail("Disconnected", ""); return; }
         var svc = device.getService(_service);
         if (svc == null) { fail("No watch service", "Update the Mac app"); return; }
         var rx = svc.getCharacteristic(_rxUuid);
@@ -174,6 +257,7 @@ class Session extends BluetoothLowEnergy.BleDelegate {
     function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, st as BluetoothLowEnergy.Status) as Void {
         if (!_running) { return; }
         if (st != BluetoothLowEnergy.STATUS_SUCCESS) { fail("Subscribe failed", ""); return; }
+        _ready = true;
         if (_mode == MODE_PAIR) { sendPairHello(); } else { sendHello(); }
     }
 
@@ -252,9 +336,8 @@ class Session extends BluetoothLowEnergy.BleDelegate {
             return;
         }
         show(status, "Proving it's this watch");
-        var r = new [1]b;
-        r[0] = _rssi & 0xFF;
-        send(Proto.join([Proto.header(Proto.K_PROOF), stored("watchID"), r, Proto.proofMac(stored("secret"), msg, _rssi)]));
+        send(Proto.join([Proto.header(Proto.K_PROOF), stored("watchID"), Proto.proofTail(_rssi, _wornSince),
+                         Proto.proofMac(stored("secret"), msg, _rssi, _wornSince)]));
     }
 
     private function handlePairReply(msg as ByteArray) as Void {
@@ -300,10 +383,13 @@ class Session extends BluetoothLowEnergy.BleDelegate {
             ["Too far", "Move closer (" + _rssi + " dBm)"],
             ["Mac not locked", ""],
             ["Unlock failed", "See the Mac menu"],
-            ["Not paired", "Pair again from the menu"]
+            ["Not paired", "Pair again from the menu"],
+            ["Watch came off", "Type the Mac password once"]
         ];
         if (code < 0 || code >= texts.size()) { fail("Unknown reply", ""); return; }
         var t = texts[code] as Array<String>;
-        if (code <= 1) { finish(t[0], t[1]); } else { fail(t[0], t[1]); }
+        if (code == 0 || code == 6) { macLocked = false; }
+        else if (code == 1 || code == 2 || code == 5 || code == 9) { macLocked = true; }
+        end(t[0], t[1], code <= 1, true);
     }
 }

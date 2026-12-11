@@ -116,3 +116,11 @@ Details of D30 that the plan left open or got wrong:
 - **Challenge lifetime 15 s**, one pending challenge per watch, removed on first use.
 - **Own near threshold for the watch**, default -75 dBm (a guess), set in the menu ("Watch counts as near at"). The watch measures from the wrist, so the phone's calibration doesn't apply.
 - **Accepted gaps:** (1) with FileVault off and automatic login on, the agent starts in an unlocked session after a restart, which counts as a password unlock, so the watch works without the password being typed; keep FileVault on. (2) The watchID travels in the clear, so someone nearby can send hellos (replacing the pending challenge) or 5 bad proofs to lock the watch out until the password is typed. Nuisance only, like the phone's failure counter.
+
+## D32 — Garmin watch: refuse after it came off the wrist (2026-12-10)
+T46 showed Garmin's passcode only protects the watch if the owner sets it up, so D30's "the passcode is the second factor" was not enforced. Now:
+- The watch app reads the current heart rate; with none, it shows "Not on your wrist" and doesn't connect for an unlock (locking still works).
+- Each proof carries `wornSince`, inside the HMAC: the end of the last gap in the heart-rate history (3+ invalid samples in a row, or no samples for 5+ minutes). Without a gap it carries on from its last check while the history (about 6 h) still overlaps it; otherwise it takes the oldest sample, which errs towards asking for the password.
+- The Mac refuses ("Watch came off") unless the last password (or phone) unlock is no earlier than `wornSince` minus 60 s (clock difference). So a watch taken off you is useless until you type the Mac password again, whoever wears it.
+- Limits: a swap onto another wrist in under ~3 minutes, or one the history hasn't recorded yet, isn't seen (forum reports suggest recent history can lag; T51 measures it). Normal sensor dropouts shorter than 3 minutes are ignored, so they don't force a password. Garmin's passcode stays recommended on top.
+- Health data stays on the watch; only the one timestamp is sent.
