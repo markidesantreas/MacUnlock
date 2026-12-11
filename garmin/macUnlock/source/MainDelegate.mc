@@ -1,3 +1,4 @@
+import Toybox.Application;
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
@@ -12,6 +13,7 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
 
     // START and the on-screen button do the same thing: Lock if the Mac is known to be unlocked, otherwise Unlock.
     function press() as Void {
+        _session.armClose();
         if (_session.isBusy()) { return; }
         _session.start(_session.macLocked == false ? Session.MODE_LOCK : Session.MODE_UNLOCK);
     }
@@ -34,14 +36,21 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onMenu() as Boolean {
+        _session.armClose();
         var menu = new WatchUi.Menu2({:title => "MacUnlock"});
         menu.addItem(new WatchUi.MenuItem("Unlock Mac", null, :unlock, null));
         menu.addItem(new WatchUi.MenuItem("Lock Mac", null, :lock, null));
         menu.addItem(new WatchUi.MenuItem("Pair with Mac", null, :pair, null));
+        menu.addItem(new WatchUi.MenuItem("Auto-close", closeLabel(Session.closeAfter()), :autoClose, null));
         if (Session.isPaired()) { menu.addItem(new WatchUi.MenuItem("Forget pairing", null, :forget, null)); }
         WatchUi.pushView(menu, new MainMenuDelegate(_session), WatchUi.SLIDE_UP);
         return true;
     }
+}
+
+function closeLabel(seconds as Number) as String {
+    if (seconds == 0) { return "Off"; }
+    return seconds < 60 ? seconds + " s" : (seconds / 60) + " min";
 }
 
 class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
@@ -54,6 +63,16 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
+        _session.armClose();
+        if (id == :autoClose) {
+            // Each press moves to the next choice; the menu stays open.
+            var c = Session.CLOSE_CHOICES;
+            var next = c[(c.indexOf(Session.closeAfter()) + 1) % c.size()];
+            Application.Storage.setValue("autoClose", next);
+            item.setSubLabel(closeLabel(next));
+            WatchUi.requestUpdate();
+            return;
+        }
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         if (id == :unlock) { _session.start(Session.MODE_UNLOCK); }
         else if (id == :lock) { _session.start(Session.MODE_LOCK); }

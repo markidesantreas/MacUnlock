@@ -3,6 +3,7 @@ import Toybox.Attention;
 import Toybox.BluetoothLowEnergy;
 import Toybox.Cryptography;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -41,6 +42,9 @@ class Session extends BluetoothLowEnergy.BleDelegate {
     private var _refreshing as Boolean = false;   // reused link, scanning only for a fresh signal reading
     private var _dropping as Boolean = false;     // fallback: waiting for the old link to close before connecting again
     private var _idle as Timer.Timer = new Timer.Timer();
+    // Auto-close: seconds without a button press or a status change before the app exits; 0 = never. Saved on the watch.
+    static const CLOSE_CHOICES = [0, 30, 60, 120, 300] as Array<Number>;
+    private var _close as Timer.Timer = new Timer.Timer();
     // Pairing, memory only until the Mac confirms.
     private var _keyPair as Cryptography.KeyPair?;
     private var _newWatchID as ByteArray?;
@@ -183,6 +187,24 @@ class Session extends BluetoothLowEnergy.BleDelegate {
         status = s;
         detail = d;
         WatchUi.requestUpdate();
+        armClose();
+    }
+
+    static function closeAfter() as Number {
+        var v = Application.Storage.getValue("autoClose") as Number?;
+        return v != null ? v : 60;
+    }
+
+    // Restarts the auto-close countdown; called on every status change and button press.
+    function armClose() as Void {
+        _close.stop();
+        if (closeAfter() > 0) { _close.start(method(:onClose), closeAfter() * 1000, false); }
+    }
+
+    // Never mid-run (pairing waits up to 2 minutes for the Mac): try again later; the run's end re-arms it anyway.
+    function onClose() as Void {
+        if (_running) { armClose(); return; }
+        System.exit();   // onStop() closes the Bluetooth link
     }
 
     private function fail(s as String, d as String) as Void { end(s, d, false, false); }

@@ -86,6 +86,7 @@ The watch can only unlock the Mac **within 8 hours of the last time you typed th
 5. Lock: locks at once. Unlock: needs the screen locked, signal ≥ the watch near threshold (menu, default -75 dBm), the 8-hour window open and the watch worn since the password (`wornSince`); then it types the stored password like the phone path does. The watch shows the result and vibrates.
 6. Every step is shown on the watch (Scanning → Found Mac · dBm → Connected → Unlocking → result). That screen is the G1 check.
 7. After a result the watch stays connected for 1 minute, so the next action skips scan, connect and subscribe. Lock sends its hello at once. Unlock still scans first, only to get a fresh signal reading for the near check (a live link gives none); if that finds nothing in 4 s the watch shows "Reconnecting" and does a full run. Closing the app, any error, or a minute without an action ends the link.
+8. Auto-close (menu → Auto-close; each press steps Off → 30 s → 1 min → 2 min → 5 min, default 1 min, saved on the watch): the app exits after that long with no button press and no status change. It never exits mid-run (pairing included).
 
 ## Where the code is
 - **UnlockKit** `Watch.swift`: frames, pairing maths (`Watch.MacPairing`), `Verify.watchProof`, `WatchPolicy.windowOpen`. Tests in `WatchTests.swift`, including known answers recorded from the simulator.

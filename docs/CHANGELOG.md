@@ -1,6 +1,9 @@
 # Changelog
 
 ## Not yet committed
+- Garmin watch: Auto-close setting in the menu (Off, 30 s, 1, 2 or 5 min; default 1 min).
+
+## 2026-12-11 (Garmin)
 - Garmin wear check (D32): the watch refuses when it reads no heart rate and signs when it last went onto a wrist; the Mac wants the password again after an off-wrist gap. New watch screen: status on top, Unlock/Lock button below, arcs by START and UP.
 - Garmin watch: heart-rate history read while scanning; UP press opens the menu; the Bluetooth link is kept for 1 minute after each action so the next one is quicker (closed when the app closes). Yellow laptop-and-lock launcher icon.
 

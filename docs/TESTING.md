@@ -72,6 +72,7 @@ Before: Mac agent rebuilt from Xcode; watch app built with your developer key an
 | T56 | Kept link: unlock | Lock, then press Unlock within a minute | "Scanning" briefly, then "Unlocking" with no "Reconnecting" (if it shows "Reconnecting", scanning while connected doesn't work on the fēnix 8: tell me) | Pass (2026-12-11) |
 | T57 | Link ends | After an action, wait over a minute; separately, close the app with BACK right after an action | Mac log shows the watch unsubscribing after about a minute, and at once on BACK | Pass (2026-12-11) |
 | T58 | Kept link, watch off | Unlock, take the watch off, press Unlock within a minute | "Not on your wrist" | Pass (2026-12-11) |
+| T59 | Auto-close | Menu → Auto-close → 30 s; leave the app alone after a result. Then set Off and wait 2 minutes | Exits about 30 s after the last change and the link drops; with Off it stays open | Pass (2026-12-11) |
 | T54 | New screen | Open the app | Status on top, Unlock button below; blue arc by START, grey arc by UP; tapping the button or pressing START does the same; after unlocking the button says Lock | Pass (2026-12-11) |
 | T50 | Forget | Watch MENU → Forget pairing, open app | "Not paired"; Mac unaffected (remove the watch there too) | |
 
